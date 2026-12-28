@@ -1,0 +1,51 @@
+import dotenv from 'dotenv'
+import { fileURLToPath } from 'node:url'
+
+dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) })
+
+const required = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'FRONTEND_ORIGIN']
+const missing = required.filter((key) => !process.env[key]?.trim())
+
+if (missing.length) {
+  throw new Error(`Missing required environment variables: ${missing.join(', ')}. Copy server/.env.example to server/.env and set local values.`)
+}
+
+const port = Number(process.env.PORT ?? 3001)
+const pgPort = Number(process.env.PGPORT ?? 5432)
+const allowedEnvironments = new Set(['development', 'test', 'production'])
+const nodeEnv = process.env.NODE_ENV ?? 'development'
+
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error('PORT must be an integer between 1 and 65535.')
+}
+
+if (!Number.isInteger(pgPort) || pgPort < 1 || pgPort > 65535) {
+  throw new Error('PGPORT must be an integer between 1 and 65535.')
+}
+
+if (!allowedEnvironments.has(nodeEnv)) {
+  throw new Error('NODE_ENV must be development, test, or production.')
+}
+
+let frontendOrigin
+try {
+  frontendOrigin = new URL(process.env.FRONTEND_ORIGIN).origin
+} catch {
+  throw new Error('FRONTEND_ORIGIN must be a valid absolute URL.')
+}
+
+export const env = Object.freeze({
+  nodeEnv,
+  port,
+  frontendOrigin,
+  database: Object.freeze({
+    host: process.env.PGHOST,
+    port: pgPort,
+    database: process.env.PGDATABASE,
+    user: process.env.PGUSER,
+    password: process.env.PGPASSWORD,
+    connectionTimeoutMillis: 3000,
+    idleTimeoutMillis: 30000,
+    max: 10,
+  }),
+})
