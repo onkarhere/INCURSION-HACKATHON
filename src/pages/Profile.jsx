@@ -3,6 +3,16 @@ import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRig
 import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
 import { StatusBadge } from '../components/ui.jsx'
+import { CATEGORIES } from '../data.js'
+
+const UI_STATUS = {
+  FILED: 'filed',
+  ASSIGNED: 'assigned',
+  IN_PROGRESS: 'in_progress',
+  AWAITING_CITIZEN_VERIFICATION: 'resolved',
+  DISPUTED: 'disputed',
+  VERIFIED_RESOLVED: 'verified',
+}
 
 function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
   const inner = (
@@ -26,8 +36,7 @@ function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
 }
 
 export default function Profile({ onLogin }) {
-  const { state, dispatch, session, signOut } = useApp()
-  const d = derive(state)
+  const { state, dispatch, session, signOut, citizenGrievances, refreshCitizenGrievances } = useApp()
   const [open, setOpen] = useState('')
   const dark = state.theme === 'dark'
   const toggle = (key) => {
@@ -35,8 +44,13 @@ export default function Profile({ onLogin }) {
     setOpen(next)
     if (next === 'notifications' && d.unread > 0) dispatch({ type: 'READ_NOTIFICATIONS' })
   }
-  const complaints = [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
   const user = session.user
+  const ownsList = user?.role === 'CITIZEN' && citizenGrievances.userId === user.id
+  const complaints = ownsList ? citizenGrievances.items : []
+  const total = ownsList ? citizenGrievances.total : 0
+  const verified = complaints.filter((g) => g.status === 'VERIFIED_RESOLVED').length
+  const active = Math.max(0, total - verified)
+  const d = derive({ ...state, grievances: complaints.map((g) => ({ ...g, status: UI_STATUS[g.status] || 'filed' })) })
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
@@ -74,15 +88,15 @@ export default function Profile({ onLogin }) {
               </div>
               <div className="mt-4 grid grid-cols-3">
                 <div className="text-center">
-                  <p className="font-serif text-[26px] font-bold leading-none text-ink">{d.total}</p>
+                  <p className="font-serif text-[26px] font-bold leading-none text-ink">{total}</p>
                   <p className="mt-1.5 text-[12px] text-muted">Total</p>
                 </div>
                 <div className="border-x border-line text-center">
-                  <span className="mx-auto grid h-8 w-8 place-items-center rounded-full bg-sagesoft font-serif text-[17px] font-bold text-sage">{d.verified}</span>
+                  <span className="mx-auto grid h-8 w-8 place-items-center rounded-full bg-sagesoft font-serif text-[17px] font-bold text-sage">{verified}</span>
                   <p className="mt-1 text-[12px] text-muted">Verified</p>
                 </div>
                 <div className="text-center">
-                  <span className="text-[22px] font-bold leading-8 text-clay">{d.active}</span>
+                  <span className="text-[22px] font-bold leading-8 text-clay">{active}</span>
                   <p className="mt-1 text-[12px] text-muted">In Progress</p>
                 </div>
               </div>
@@ -95,16 +109,19 @@ export default function Profile({ onLogin }) {
           <div className="rounded-[28px] border border-line bg-surface px-5 shadow-card md:px-7">
             <Row icon={ClipboardList} label="My Complaints" open={open === 'complaints'} onClick={() => toggle('complaints')}>
               <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
+                {citizenGrievances.status === 'loading' && <p className="py-3 text-[13px] text-muted">Loading your grievances…</p>}
+                {citizenGrievances.status === 'error' && <div className="rounded-2xl border border-danger/30 bg-bg p-3"><p className="text-[13px] text-danger">{citizenGrievances.error}</p><button onClick={() => { void refreshCitizenGrievances() }} className="mt-2 text-xs font-semibold text-clay hover:underline">Try again</button></div>}
+                {citizenGrievances.status === 'ready' && complaints.length === 0 && <p className="py-3 text-[13px] text-muted">No grievances filed yet.</p>}
                 {complaints.map((g) => (
-                  <a key={g.id} href={'#/complaint/' + g.id} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 hover:border-clay/50">
+                  <a key={g.id} href={'#/complaint/' + encodeURIComponent(g.id)} aria-label={`Open grievance ${g.trackingId}`} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 transition hover:border-clay/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay">
                     <div className="h-10 w-11 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-                      <img src={g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
+                      <img src={CATEGORIES.find((category) => category.id === g.category)?.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
-                      <p className="text-[11.5px] text-muted">{g.id} · {timeAgo(g.lastUpdateAt)}</p>
+                      <p className="text-[11.5px] text-muted">{g.trackingId} · {timeAgo(g.updatedAt || g.createdAt)}</p>
                     </div>
-                    <StatusBadge status={g.status} short className="h-6 shrink-0 px-2 text-[10.5px]" />
+                    <StatusBadge status={UI_STATUS[g.status] || 'filed'} short className="h-6 shrink-0 px-2 text-[10.5px]" />
                   </a>
                 ))}
               </div>

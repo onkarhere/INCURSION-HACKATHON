@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
 import { apiRequest, bootstrapSession, login as apiLogin, logout as apiLogout, setSessionExpiredHandler } from './api/client.js'
 
@@ -235,6 +235,10 @@ const Ctx = createContext(null)
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => initialState(loadTheme()))
   const [session, setSession] = useState({ status: 'loading', user: null })
+  const [citizenGrievances, setCitizenGrievances] = useState({ userId: null, items: [], total: 0, status: 'idle', error: null })
+  const currentUserId = useRef(null)
+  const citizenListRevision = useRef(0)
+  currentUserId.current = session.user?.id || null
 
   useEffect(() => {
     try {
@@ -265,17 +269,88 @@ export function AppProvider({ children }) {
     }
   }, [])
 
+  const refreshCitizenGrievances = useCallback(async () => {
+    const userId = session.user?.id
+    if (!userId || session.user?.role !== 'CITIZEN') return null
+    const revision = ++citizenListRevision.current
+    setCitizenGrievances((current) => ({ ...current, userId, status: 'loading', error: null }))
+    try {
+      const items = []
+      let offset = 0
+      let total = 0
+      do {
+        const response = await apiRequest(`/api/grievances/mine?limit=100&offset=${offset}`)
+        if (currentUserId.current !== userId || citizenListRevision.current !== revision) return null
+        const page = response?.data
+        if (!Array.isArray(page?.items)) throw new Error('The grievance list response was invalid.')
+        items.push(...page.items)
+        total = Number(page.total) || 0
+        if (!page.items.length) break
+        offset += page.items.length
+      } while (offset < total && offset <= 10000)
+      if (currentUserId.current !== userId || citizenListRevision.current !== revision) return null
+      const result = { userId, items, total, status: 'ready', error: null }
+      setCitizenGrievances(result)
+      return result
+    } catch (error) {
+      if (currentUserId.current === userId && citizenListRevision.current === revision) setCitizenGrievances((current) => ({
+        ...current, userId, status: 'error', error: error.message || 'Could not load your grievances.',
+      }))
+      return null
+    }
+  }, [session.user?.id, session.user?.role])
+
+  const rememberCitizenGrievance = useCallback((grievance) => {
+    const userId = session.user?.id
+    if (!userId || session.user?.role !== 'CITIZEN' || !grievance?.id) return
+    citizenListRevision.current += 1
+    const item = {
+      id: grievance.id,
+      trackingId: grievance.trackingId,
+      status: grievance.status,
+      category: grievance.category,
+      title: grievance.title,
+      department: grievance.department,
+      createdAt: grievance.createdAt,
+      updatedAt: grievance.createdAt,
+      version: grievance.version,
+    }
+    setCitizenGrievances((current) => {
+      const exists = current.userId === userId && current.items.some((row) => row.id === item.id)
+      return {
+        userId,
+        items: [item, ...(current.userId === userId ? current.items.filter((row) => row.id !== item.id) : [])],
+        total: current.userId === userId ? current.total + (exists ? 0 : 1) : 1,
+        status: 'ready',
+        error: null,
+      }
+    })
+  }, [session.user?.id, session.user?.role])
+
+  useEffect(() => {
+    if (session.status !== 'authenticated' || session.user?.role !== 'CITIZEN') {
+      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
+      return
+    }
+    setCitizenGrievances({ userId: session.user.id, items: [], total: 0, status: 'loading', error: null })
+    void refreshCitizenGrievances()
+  }, [session.status, session.user?.id, session.user?.role, refreshCitizenGrievances])
+
   const signIn = async (email, password) => {
     const data = await apiLogin(email, password)
     setSession({ status: 'authenticated', user: data.user })
     return data.user
   }
   const signOut = async () => {
-    try { await apiLogout() } catch { /* Local sign-out still completes when the API is unavailable. */ }
     dispatch({ type: 'RESET' })
     setSession({ status: 'unauthenticated', user: null })
+    setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
+    citizenListRevision.current += 1
+    try { await apiLogout() } catch { /* Local sign-out still completes when the API is unavailable. */ }
   }
-  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest }), [state, session])
+  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest,
+    citizenGrievances, refreshCitizenGrievances, rememberCitizenGrievance }),
+  [state, session, citizenGrievances, refreshCitizenGrievances, rememberCitizenGrievance])
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 

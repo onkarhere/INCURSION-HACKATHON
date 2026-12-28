@@ -3,13 +3,15 @@ import {
   ArrowLeft, ArrowRight, Droplets, Zap, Trash2, Car, MoreHorizontal, CloudUpload, Camera, Check, X, FileText,
   ShieldCheck, Copy, CalendarClock, Building2, MapPin, LocateFixed, Loader2, RotateCcw,
 } from 'lucide-react'
-import { CATEGORIES, OFFICERS } from '../data.js'
-import { useApp, fmtDate } from '../store.jsx'
+import { CATEGORIES } from '../data.js'
+import { useApp } from '../store.jsx'
 import { navigate } from '../App.jsx'
 import { Btn } from '../components/ui.jsx'
 
 const STEP_LABELS = ['Details', 'Location', 'Evidence', 'Review', 'Submit']
 const ICONS = { water: Droplets, electricity: Zap, garbage: Trash2, traffic: Car, other: MoreHorizontal }
+const EVIDENCE_TYPES = new Map([['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['png', 'image/png'], ['pdf', 'application/pdf']])
+const MAX_FILE_BYTES = 10 * 1024 * 1024
 
 const fileMeta = (f) => ({
   size: f.size > 1024 * 1024 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB',
@@ -91,7 +93,13 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
     canvas.width = Math.round(v.videoWidth * scale)
     canvas.height = Math.round(v.videoHeight * scale)
     canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height)
-    onCapture(canvas.toDataURL('image/jpeg', 0.72), { w: canvas.width, h: canvas.height })
+    const preview = canvas.toDataURL('image/jpeg', 0.72)
+    canvas.toBlob((blob) => {
+      if (!blob) return
+      const stamp = new Date()
+      const name = `camera-${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}${String(stamp.getSeconds()).padStart(2, '0')}.jpg`
+      onCapture(new File([blob], name, { type: 'image/jpeg', lastModified: stamp.getTime() }), preview)
+    }, 'image/jpeg', 0.72)
   }
 
   return (
@@ -129,7 +137,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
           <input
             ref={fallbackRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
             capture="environment"
             className="hidden"
             onChange={(e) => {
@@ -161,7 +169,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
 }
 
 export default function FileGrievance() {
-  const { state, dispatch } = useApp()
+  const { apiRequest, rememberCitizenGrievance, refreshCitizenGrievances } = useApp()
   const [step, setStep] = useState(0)
   const [categoryId, setCategoryId] = useState('')
   const [description, setDescription] = useState('')
@@ -173,42 +181,64 @@ export default function FileGrievance() {
   const [geo, setGeo] = useState({ status: 'idle', message: '' })
   const [evidence, setEvidence] = useState([])
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [submitted, setSubmitted] = useState(null)
+  const [createdGrievance, setCreatedGrievance] = useState(null)
+  const [evidenceUpload, setEvidenceUpload] = useState({ status: 'idle', items: [], error: '' })
   const [copied, setCopied] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState('')
   const [error, setError] = useState('')
+  const [evidenceError, setEvidenceError] = useState('')
+  const [creationUncertain, setCreationUncertain] = useState(false)
   const fileRef = useRef(null)
   const idRef = useRef(0)
+  const operationRef = useRef(false)
 
   const cat = CATEGORIES.find((c) => c.id === categoryId)
   const hasPlace = address.trim().length >= 5 || !!coords
   const canNext =
-    step === 0 ? !!categoryId && description.trim().length >= 10 : step === 1 ? hasPlace : true
+    step === 0 ? !!categoryId && description.trim().length >= 10 && description.trim().length <= 5000 : step === 1 ? hasPlace : true
 
-  const addEvidence = (f, preview) => {
-    const { size } = fileMeta(f)
+  const addEvidence = (file, source = 'upload', preview = null) => {
+    const { size } = fileMeta(file)
     const entry = {
       id: 'ev-' + Date.now() + '-' + ++idRef.current,
-      name: f.name || 'file',
+      file,
+      name: file.name || 'file',
       size,
-      source: f.source || 'upload',
+      source,
       preview: preview || null,
     }
-    setEvidence((prev) => [...prev.slice(0, 3), entry])
+    setEvidence((prev) => [...prev, entry])
   }
 
   const onFiles = (fileList, source = 'upload') => {
-    const files = Array.from(fileList || []).slice(0, 4 - evidence.length)
+    const files = Array.from(fileList || [])
     if (!files.length) return
+    if (files.length + evidence.length > 4) {
+      setEvidenceError('A grievance can include up to four files. Remove a file before selecting more.')
+      return
+    }
+    const invalid = files.map((file) => {
+      const extension = file.name.split('.').pop()?.toLowerCase()
+      const expectedType = EVIDENCE_TYPES.get(extension)
+      if (!expectedType) return `${file.name}: only JPG, JPEG, PNG and PDF files are accepted.`
+      if (file.size > MAX_FILE_BYTES) return `${file.name}: each file must be 10 MB or smaller.`
+      if (file.size === 0) return `${file.name}: empty files cannot be uploaded.`
+      if (file.type !== expectedType) return `${file.name}: the file extension and type do not match.`
+      return null
+    }).filter(Boolean)
+    if (invalid.length) {
+      setEvidenceError(invalid.join(' '))
+      return
+    }
+    setEvidenceError('')
     files.forEach((f) => {
-      const isImage = f.type.startsWith('image/')
-      addEvidence({ name: f.name, size: f.size, source }, null)
+      const isImage = f.type === 'image/jpeg' || f.type === 'image/png'
+      addEvidence(f, source)
       if (isImage && f.size < 2500000) {
         const reader = new FileReader()
         reader.onload = () => {
           setEvidence((prev) => {
-            const last = prev[prev.length - 1]
-            const target = prev.find((e) => e.name === f.name && !e.preview) || last
+            const target = prev.find((e) => e.file === f && !e.preview)
             return target ? prev.map((e) => (e.id === target.id ? { ...e, preview: reader.result } : e)) : prev
           })
         }
@@ -217,14 +247,9 @@ export default function FileGrievance() {
     })
   }
 
-  const onCapture = (dataUrl) => {
-    const stamp = new Date()
-    const name = 'camera-' + String(stamp.getHours()).padStart(2, '0') + String(stamp.getMinutes()).padStart(2, '0') + String(stamp.getSeconds()).padStart(2, '0') + '.jpg'
-    const approx = Math.max(120, Math.round(dataUrl.length * 0.75 / 1024))
-    setEvidence((prev) => [
-      ...prev.slice(0, 3),
-      { id: 'ev-' + Date.now(), name, size: approx >= 1024 ? (approx / 1024).toFixed(1) + ' MB' : approx + ' KB', source: 'camera', preview: dataUrl },
-    ])
+  const onCapture = (file, preview) => {
+    onFiles([file], 'camera')
+    setEvidence((prev) => prev.map((entry) => entry.file === file ? { ...entry, preview } : entry))
     setCameraOpen(false)
   }
 
@@ -260,29 +285,94 @@ export default function FileGrievance() {
     coords: coords ? { lat: coords.lat, lng: coords.lng } : null,
   })
 
-  const handleSubmit = () => {
-    if (state.grievances.length >= 120) {
-      setError('Prototype storage is full. Reset demo data from the footer to file more.')
+  const errorText = (err) => {
+    const message = err?.kind === 'network'
+      ? 'The server could not be reached. Check your connection and try again.'
+      : err?.code === 'VALIDATION_ERROR'
+        ? 'Some details do not meet the filing requirements. Check the category, title, description and location.'
+        : err?.code === 'RATE_LIMITED'
+          ? 'Too many requests. Wait a moment before trying again.'
+          : err?.message || 'The request could not be completed. Try again.'
+    return err?.requestId ? `${message} Request ID: ${err.requestId}` : message
+  }
+
+  const uploadEvidenceFiles = async (grievanceId, files) => {
+    if (!files.length) {
+      setEvidenceUpload({ status: 'complete', items: [], error: '' })
+      return true
+    }
+    const form = new FormData()
+    files.forEach((entry) => form.append('files', entry.file, entry.file.name))
+    setPending('uploading')
+    setEvidenceUpload({ status: 'uploading', items: [], error: '' })
+    try {
+      const response = await apiRequest(`/api/grievances/${grievanceId}/evidence`, { method: 'POST', body: form })
+      const items = response?.data?.items
+      if (!Array.isArray(items) || items.length !== files.length) throw new Error('The upload response did not include all evidence metadata.')
+      setEvidenceUpload({ status: 'complete', items, error: '' })
+      return true
+    } catch (err) {
+      const message = errorText(err)
+      setEvidenceUpload({ status: 'error', items: [], error: message })
+      return false
+    } finally {
+      setPending('')
+    }
+  }
+
+  const handleSubmit = async () => {
+    if (operationRef.current || createdGrievance || creationUncertain) return
+    if (!categoryId || description.trim().length < 10 || !hasPlace) {
+      setError('Complete the required category, description and location before submitting.')
       return
     }
-    let id
-    do {
-      id = 'GR-2026-' + Math.floor(10000 + Math.random() * 89999)
-    } while (state.grievances.some((g) => g.id === id))
-    dispatch({
-      type: 'FILE',
-      payload: {
-        id,
-        categoryId,
+    operationRef.current = true
+    setPending('creating')
+    setError('')
+    let creationResponseReceived = false
+    try {
+      const loc = locationPayload()
+      const payload = {
+        category: categoryId,
+        title: title.trim() || `${cat.label} Issue`,
         description: description.trim(),
-        title: title.trim(),
-        location: locationPayload(),
-        evidence: evidence.map(({ name, size, source }) => ({ name, size, source })),
-      },
-    })
-    setSubmitted(id)
-    setStep(4)
-    setPending(false)
+        location: {
+          ...(loc.address ? { address: loc.address } : {}),
+          ...(loc.landmark ? { landmark: loc.landmark } : {}),
+          ...(loc.city ? { city: loc.city } : {}),
+          ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+        },
+      }
+      const response = await apiRequest('/api/grievances', { method: 'POST', body: payload })
+      creationResponseReceived = true
+      const created = response?.data
+      if (!created?.id || !created?.trackingId) throw new Error('The server response did not include the grievance ID and tracking ID.')
+      setCreatedGrievance(created)
+      setStep(4)
+      rememberCitizenGrievance(created)
+      void refreshCitizenGrievances()
+      if (evidence.length) await uploadEvidenceFiles(created.id, evidence)
+      else setEvidenceUpload({ status: 'complete', items: [], error: '' })
+    } catch (err) {
+      setError(errorText(err))
+      if (creationResponseReceived || err?.kind === 'network' || err?.status >= 500 || !err?.status) {
+        setCreationUncertain(true)
+        setError(`${errorText(err)} The server may have received the filing. Check My Complaints before trying again to avoid a duplicate.`)
+      }
+    } finally {
+      operationRef.current = false
+      setPending('')
+    }
+  }
+
+  const retryEvidenceUpload = async () => {
+    if (operationRef.current || !createdGrievance || !evidence.length) return
+    operationRef.current = true
+    try {
+      await uploadEvidenceFiles(createdGrievance.id, evidence)
+    } finally {
+      operationRef.current = false
+    }
   }
 
   const back = () => {
@@ -297,8 +387,7 @@ export default function FileGrievance() {
     setStep((s) => s + 1)
   }
 
-  if (submitted) {
-    const due = fmtDate(new Date(Date.now() + (cat?.slaDays || 7) * 86400000).toISOString())
+  if (createdGrievance) {
     return (
       <div className="mx-auto mt-0 w-full max-w-[600px] px-5 pb-10 pt-10 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10">
         <div className="animate-pop flex flex-col items-center text-center">
@@ -306,15 +395,21 @@ export default function FileGrievance() {
             <Check className="h-10 w-10" strokeWidth={2.6} />
           </span>
           <h1 className="mt-5 font-serif text-3xl font-semibold text-ink">Grievance Submitted</h1>
-          <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">Your complaint is recorded. Keep this tracking ID to follow every step until you verify the resolution.</p>
+          <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">
+            {evidenceUpload.status === 'error'
+              ? 'Your grievance was submitted, but the evidence upload failed. Your selected files are still available to retry below.'
+              : evidenceUpload.status === 'uploading'
+                ? 'Your grievance was submitted. Evidence is uploading now.'
+                : 'Your grievance is recorded. Keep this server-generated tracking ID for your records.'}
+          </p>
 
           <div className="mt-6 w-full rounded-3xl border border-dashed border-clay/50 bg-bg p-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Tracking ID</p>
             <div className="mt-1 flex items-center justify-center gap-3">
-              <span className="font-serif text-[28px] font-bold tracking-wide text-ink">{submitted}</span>
+              <span className="font-serif text-[28px] font-bold tracking-wide text-ink">{createdGrievance.trackingId}</span>
               <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(submitted)
+                  navigator.clipboard?.writeText(createdGrievance.trackingId)
                   setCopied(true)
                   setTimeout(() => setCopied(false), 1600)
                 }}
@@ -331,8 +426,8 @@ export default function FileGrievance() {
             <div className="flex items-start gap-3">
               <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
               <div>
-                <p className="font-semibold text-ink">{cat.label} · {cat.dept}</p>
-                <p className="text-xs text-muted">Officer {OFFICERS[cat.dept]} will be assigned next. The SLA clock starts on assignment.</p>
+                <p className="font-semibold text-ink">{cat.label} · {createdGrievance.department}</p>
+                <p className="text-xs text-muted">The grievance is filed and awaiting assignment. The SLA clock starts when an officer is first assigned.</p>
               </div>
             </div>
             {hasPlace && (
@@ -349,8 +444,8 @@ export default function FileGrievance() {
             <div className="flex items-start gap-3">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
               <div>
-                <p className="font-semibold text-ink">Target deadline: {due}</p>
-                <p className="text-xs text-muted">{cat.slaDays}-day SLA for {cat.label.toLowerCase()} complaints.</p>
+                <p className="font-semibold text-ink">SLA starts at assignment</p>
+                <p className="text-xs text-muted">The department response clock begins when the first officer is assigned.</p>
               </div>
             </div>
             <div className="flex items-start gap-3">
@@ -362,9 +457,28 @@ export default function FileGrievance() {
             </div>
           </div>
 
+          {evidenceUpload.status === 'uploading' && <p className="mt-4 text-sm text-muted" role="status">Uploading {evidence.length} evidence file{evidence.length === 1 ? '' : 's'}…</p>}
+          {evidenceUpload.status === 'error' && (
+            <div className="mt-4 w-full rounded-2xl border border-danger/30 bg-dangersoft p-4 text-left">
+              <p className="text-sm font-semibold text-danger">Evidence upload failed</p>
+              <p className="mt-1 text-xs leading-relaxed text-danger">{evidenceUpload.error}</p>
+              <Btn variant="red" className="mt-3" onClick={retryEvidenceUpload} disabled={!!pending}>
+                {pending === 'uploading' ? 'Uploading…' : 'Retry evidence upload'}
+              </Btn>
+            </div>
+          )}
+          {evidenceUpload.status === 'complete' && evidenceUpload.items.length > 0 && (
+            <div className="mt-4 w-full rounded-2xl border border-sage/30 bg-sagesoft p-4 text-left">
+              <p className="text-sm font-semibold text-sage">{evidenceUpload.items.length} evidence file{evidenceUpload.items.length === 1 ? '' : 's'} uploaded</p>
+              <ul className="mt-2 space-y-1 text-xs text-ink">
+                {evidenceUpload.items.map((item) => <li key={item.id}>{item.filename} · {fileMeta({ size: item.sizeBytes }).size} · {item.mediaType}</li>)}
+              </ul>
+            </div>
+          )}
+
           <div className="mt-6 flex w-full flex-col gap-3 sm:flex-row">
-            <Btn variant="dark" className="flex-1" onClick={() => navigate('track/' + submitted)}>
-              Track Complaint <ArrowRight className="h-4 w-4" />
+            <Btn variant="dark" className="flex-1" onClick={() => navigate('profile')}>
+              My Grievances <ArrowRight className="h-4 w-4" />
             </Btn>
             <Btn variant="outline" className="flex-1" onClick={() => navigate('')}>
               Back to Home
@@ -552,7 +666,7 @@ export default function FileGrievance() {
       {step === 2 && (
         <div className="animate-rise mt-8">
           <h2 className="font-serif text-[30px] font-semibold leading-tight text-ink">Add evidence</h2>
-          <p className="mt-1.5 text-[14px] text-muted">Photos or videos help the officer act faster. This step is optional.</p>
+          <p className="mt-1.5 text-[14px] text-muted">JPG, PNG and PDF files help the officer act faster. This step is optional.</p>
 
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-1">
             <button
@@ -563,7 +677,7 @@ export default function FileGrievance() {
               <CloudUpload className="h-9 w-9 text-ink lg:h-8 lg:w-8" strokeWidth={1.6} />
               <span>
                 <span className="block text-[15px] font-semibold text-ink">Upload files</span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted">JPG, PNG, PDF or MP4 · up to 4 files</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted">JPG, PNG or PDF · up to 4 files · 10 MB each</span>
               </span>
             </button>
 
@@ -579,7 +693,9 @@ export default function FileGrievance() {
               </span>
             </button>
           </div>
-          <input ref={fileRef} type="file" accept="image/*,video/*,.pdf" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+
+          {evidenceError && <p className="mt-3 text-sm text-danger" role="alert">{evidenceError}</p>}
 
           {evidence.length > 0 && (
             <ul className="mt-4 space-y-2">
@@ -592,7 +708,7 @@ export default function FileGrievance() {
                     <p className="truncate text-sm font-semibold text-ink">{f.name}</p>
                     <p className="text-xs text-muted">{f.size}{f.source === 'camera' ? ' · camera' : ''}</p>
                   </div>
-                  <button onClick={() => setEvidence(evidence.filter((e) => e.id !== f.id))} aria-label={'Remove ' + f.name} className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-danger">
+                  <button onClick={() => { setEvidence((current) => current.filter((e) => e.id !== f.id)); setEvidenceError('') }} aria-label={'Remove ' + f.name} className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-danger">
                     <X className="h-4 w-4" />
                   </button>
                 </li>
@@ -660,18 +776,17 @@ export default function FileGrievance() {
             </div>
             <div className="flex items-start gap-2 rounded-2xl bg-[var(--amber-soft)] p-3 text-xs leading-relaxed text-ink">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
-              <span>
-                Target deadline: <strong>{fmtDate(new Date(Date.now() + cat.slaDays * 86400000).toISOString())}</strong> ({cat.slaDays} days). The SLA clock starts when an officer is assigned.
-              </span>
+              <span>The department resolution clock starts at the first officer assignment, not at filing.</span>
             </div>
           </div>
           {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+          {creationUncertain && <a href="#/profile" className="mt-2 inline-block text-sm font-semibold text-clay hover:underline">Check My Complaints before retrying</a>}
         </div>
       )}
 
       <div className="sticky bottom-[76px] z-20 -mx-5 mt-8 flex items-center gap-3 bg-bg/90 px-5 py-3 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
         {step > 0 && (
-          <Btn variant="light" onClick={back} className="px-5">
+          <Btn variant="light" onClick={back} disabled={!!pending} className="px-5">
             <ArrowLeft className="h-4 w-4" /> Back
           </Btn>
         )}
@@ -681,8 +796,8 @@ export default function FileGrievance() {
           </Btn>
         )}
         {step === 3 && (
-          <Btn variant="dark" onClick={handleSubmit} disabled={pending} className="flex-1 lg:flex-none lg:min-w-[240px]">
-            {pending ? 'Submitting...' : 'Submit Grievance'} {!pending && <ArrowRight className="h-4 w-4" />}
+          <Btn variant="dark" onClick={handleSubmit} disabled={!!pending || creationUncertain} className="flex-1 lg:flex-none lg:min-w-[240px]">
+            {pending === 'creating' ? 'Submitting…' : pending === 'uploading' ? 'Uploading evidence…' : 'Submit Grievance'} {!pending && <ArrowRight className="h-4 w-4" />}
           </Btn>
         )}
       </div>

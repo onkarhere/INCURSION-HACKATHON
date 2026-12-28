@@ -89,7 +89,7 @@ export async function grievanceDetails(id, db = pool) {
   )
   if (!result.rowCount) return null
   const row = result.rows[0]
-  const [assignments, events, attempts] = await Promise.all([
+  const [assignments, events, attempts, actions, evidence] = await Promise.all([
     db.query(`SELECT a.id, a.department_id, d.name AS department, a.officer_id, o.display_name AS officer,
        a.assigned_by, a.assigned_at, a.ended_at, a.handoff_reason
        FROM assignments a JOIN departments d ON d.id = a.department_id JOIN officers o ON o.user_id = a.officer_id
@@ -103,6 +103,9 @@ export async function grievanceDetails(id, db = pool) {
        LEFT JOIN citizen_verifications cv ON cv.resolution_attempt_id=ra.id
        LEFT JOIN disputes d ON d.resolution_attempt_id=ra.id
        WHERE ra.grievance_id=$1 ORDER BY ra.attempt_number`, [id]),
+    db.query(`SELECT id,action_type,note,created_at FROM officer_actions WHERE grievance_id=$1 ORDER BY created_at,id`, [id]),
+    db.query(`SELECT id,original_filename,media_type,size_bytes,created_at,officer_action_id,resolution_attempt_id
+       FROM evidence WHERE grievance_id=$1 ORDER BY created_at,id`, [id]),
   ])
   return { id: row.id, trackingId: row.tracking_id, category: row.category, title: row.title, description: row.description,
     location: { address: row.address, landmark: row.landmark, city: row.city, latitude: row.latitude, longitude: row.longitude },
@@ -114,6 +117,9 @@ export async function grievanceDetails(id, db = pool) {
         respondedAt:attempt.verification_responded_at}:null,
       dispute:attempt.dispute_reason_code?{reasonCode:attempt.dispute_reason_code,explanation:attempt.dispute_explanation,createdAt:attempt.dispute_created_at,
         followupStartedAt:attempt.followup_started_at,followupDeadlineAt:attempt.followup_deadline_at,followupCompletedAt:attempt.followup_completed_at}:null })),
+    actions: actions.rows.map((action) => ({ id:action.id,actionType:action.action_type,note:action.note,createdAt:action.created_at })),
+    evidence: evidence.rows.map((item) => ({ id:item.id,filename:item.original_filename,mediaType:item.media_type,sizeBytes:Number(item.size_bytes),
+      createdAt:item.created_at,officerActionId:item.officer_action_id,resolutionAttemptId:item.resolution_attempt_id })),
     timeline: events.rows.map((event) => ({ type: event.event_type, createdAt: event.created_at,
       publicTitle: event.metadata.publicTitle ?? null, publicNote: event.metadata.publicNote ?? null })) }
 }

@@ -76,9 +76,12 @@ try {
     && filed.payload.data.createdAt && filed.payload.data.version===1,'filing response preserves existing fields and formats')
   assert(record.sla_rule_id===roads && record.target_department_id===dept && record.sla_started_at===null,'filing records category route and leaves SLA clock stopped')
   const jpg={name:'citizen-photo.jpg',type:'image/jpeg',buffer:Buffer.from([0xff,0xd8,0xff,0xe0,0x00])}
+  const png={name:'citizen-photo.png',type:'image/png',buffer:Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00])}
   const pdf={name:'citizen-report.pdf',type:'application/pdf',buffer:Buffer.from('%PDF-1.7\nsynthetic evidence')}
-  const uploaded=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[jpg,pdf]})
-  assert(uploaded.response.status===201 && uploaded.payload.data.items.length===2 && !JSON.stringify(uploaded.payload).includes('storageKey'),'citizen image and PDF upload returns safe metadata')
+  const uploaded=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[jpg,png,pdf]})
+  assert(uploaded.response.status===201 && uploaded.payload.data.items.length===3
+    && uploaded.payload.data.items.map((item)=>item.mediaType).sort().join(',')==='application/pdf,image/jpeg,image/png'
+    && !JSON.stringify(uploaded.payload).includes('storageKey'),'citizen JPG, PNG and PDF uploads return safe metadata')
   const citizenEvidenceId=uploaded.payload.data.items[0].id
   const downloaded=await rawRequest(base,`/api/evidence/${citizenEvidenceId}`,{token:sessions.CITIZEN})
   assert(downloaded.response.status===200 && downloaded.response.headers.get('content-type')==='image/jpeg' && downloaded.response.headers.get('content-disposition').includes('attachment')
@@ -102,6 +105,8 @@ try {
   const bad=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:{...payload,location:{}}})
   assert(bad.response.status===400,'invalid filing location is rejected')
   assert((await request(base,'/api/grievances',{method:'POST',token:sessions.OFFICER,body:payload})).response.status===403,'officer cannot file as citizen')
+  assert((await request(base,'/api/grievances',{method:'POST',token:sessions.ASSIGNER,body:payload})).response.status===403,'assigner cannot file as citizen')
+  assert((await request(base,'/api/grievances',{method:'POST',token:sessions.OVERSIGHT,body:payload})).response.status===403,'oversight cannot file as citizen')
   const list=await request(base,'/api/grievances/mine',{token:sessions.CITIZEN})
   assert(list.payload.data.total===1 && list.payload.data.items[0].trackingId===filed.payload.data.trackingId,'citizen list contains own grievances')
   assert((await request(base,`/api/grievances/${record.id}`,{token:sessions.CITIZEN2})).response.status===404,'other citizen cannot read private grievance')
@@ -149,7 +154,7 @@ try {
   assert(rollback.response.status===500 && rolledBack.status==='FILED' && rolledBack.current_assignment_id===null,'assignment transaction rolls back when audit persistence fails')
   await db.query('DROP TRIGGER reject_test_assignment_audit ON audit_events'); await db.query('DROP FUNCTION reject_test_assignment_audit()')
   const audit=await db.query('SELECT count(*)::int n FROM audit_events WHERE grievance_id=$1',[record.id])
-  assert(audit.rows[0].n===9,'filing, assignment, transfer and evidence changes are audited')
+  assert(audit.rows[0].n===10,'filing, assignment, transfer and evidence changes are audited')
   const oldQueue=await request(base,'/api/officer/grievances',{token:sessions.OFFICER})
   const currentQueue=await request(base,'/api/officer/grievances',{token:sessions.OFFICER2})
   assert(!oldQueue.payload.data.items.some((item)=>item.id===record.id) && currentQueue.payload.data.items.some((item)=>item.id===record.id),'officer queue includes current assignments only')
@@ -163,6 +168,10 @@ try {
     files:[{...pdf,name:'officer-report.pdf'}],fields:{officerActionId:action.payload.data.id}})
   assert(officerUpload.response.status===201 && officerUpload.payload.data.items[0].officerActionId===action.payload.data.id,'current officer uploads PDF associated with the current action')
   const officerEvidenceId=officerUpload.payload.data.items[0].id
+  const citizenDetail=await request(base,`/api/grievances/${record.id}`,{token:sessions.CITIZEN})
+  assert(citizenDetail.response.status===200 && citizenDetail.payload.data.actions.some((item)=>item.id===action.payload.data.id)
+    && citizenDetail.payload.data.evidence.some((item)=>item.id===officerEvidenceId && item.officerActionId===action.payload.data.id),
+    'citizen grievance details include actual officer actions and safe evidence metadata')
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER2})).response.status===200,'current officer can retrieve associated evidence')
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER})).response.status===404,'former officer cannot retrieve evidence after transfer')
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.ASSIGNER})).response.status===200,'assigner can retrieve evidence for an open case')
@@ -175,9 +184,9 @@ try {
   const actionCount=await db.query('SELECT count(*)::int n FROM officer_actions WHERE grievance_id=$1',[record.id])
   const stableVersion=await db.query('SELECT version FROM grievances WHERE id=$1',[record.id])
   assert(invalidEvidence.response.status===400 && actionCount.rows[0].n===1 && stableVersion.rows[0].version===4,'invalid evidence reference rolls back action and version changes')
-  const lastThree=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,
-    files:Array.from({length:3},(_,i)=>({...jpg,name:`last-${i}.jpg`}))})
-  assert(lastThree.response.status===201,'grievance accepts evidence up to its ten-file limit')
+  const lastTwo=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,
+    files:Array.from({length:2},(_,i)=>({...jpg,name:`last-${i}.jpg`}))})
+  assert(lastTwo.response.status===201,'grievance accepts evidence up to its ten-file limit')
   const overTotal=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[jpg]})
   assert(overTotal.response.status===409 && overTotal.payload.error.code==='EVIDENCE_LIMIT_REACHED','eleventh grievance evidence file is rejected')
   const attempt=await request(base,`/api/officer/grievances/${record.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER2,body:{claimText:'Pothole was filled and the surface inspected.',expectedVersion:4}})

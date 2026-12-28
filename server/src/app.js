@@ -20,6 +20,7 @@ app.use(cors((req, callback) => {
   callback(null, {
     origin: env.frontendOrigin,
     credentials: req.path.startsWith('/api/auth/'),
+    exposedHeaders: ['Retry-After'],
   })
 }))
 app.use((req, res, next) => {

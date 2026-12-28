@@ -5,13 +5,15 @@ let refreshInFlight = null
 let sessionExpiredHandler = null
 
 export class ApiError extends Error {
-  constructor({ status, code, message, details = [], requestId = null }) {
+  constructor({ status, code, message, details = [], requestId = null, headers = null }) {
     super(message || 'The request could not be completed.')
     this.name = 'ApiError'
     this.status = status
     this.code = code || 'REQUEST_FAILED'
     this.details = details
     this.requestId = requestId
+    this.headers = headers
+    this.retryAfter = headers?.get?.('retry-after') || null
     this.kind = status === 401 ? 'authentication'
       : status === 403 ? 'permission'
         : status === 400 || status === 422 ? 'validation'
@@ -20,6 +22,17 @@ export class ApiError extends Error {
               : status >= 500 ? 'server'
                 : status === 0 ? 'network' : 'request'
   }
+}
+
+export function parseRetryAfter(value, now = Date.now()) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const retryAfter = value.trim()
+  if (/^\d+$/.test(retryAfter)) {
+    const milliseconds = Number(retryAfter) * 1000
+    return Number.isSafeInteger(Number(retryAfter)) && Number.isFinite(milliseconds) ? milliseconds : null
+  }
+  const retryAt = Date.parse(retryAfter)
+  return Number.isNaN(retryAt) ? null : Math.max(0, retryAt - now)
 }
 
 export function setAccessToken(token) {
@@ -41,6 +54,7 @@ async function parseResponse(response, responseType) {
       message: error.message,
       details: error.details,
       requestId: error.requestId || response.headers.get('x-request-id'),
+      headers: response.headers,
     })
   }
   if (responseType === 'blob') return response.blob()
