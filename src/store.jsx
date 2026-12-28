@@ -1,30 +1,26 @@
-import { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
+import { apiRequest, bootstrapSession, login as apiLogin, logout as apiLogout, setSessionExpiredHandler } from './api/client.js'
 
-const KEY = 'the-loop-v1'
+const THEME_KEY = 'the-loop-theme'
 
-const DEFAULT_USER = { signedIn: false, name: 'Onkar Mukewar', citizenId: 'C-78432', phone: '+91 98••• ••210' }
-
-function initialState() {
+function initialState(theme = 'light') {
   return {
     grievances: buildSeed(),
-    user: DEFAULT_USER,
     notifications: BASE_NOTIFICATIONS,
     depts: BASE_DEPTS,
     trend: BASE_TREND,
-    theme: 'light',
+    theme,
   }
 }
 
-function load() {
+function loadTheme() {
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return initialState()
-    const s = JSON.parse(raw)
-    if (!s || !Array.isArray(s.grievances) || s.grievances.length === 0) return initialState()
-    return { ...initialState(), ...s }
+    // Remove the legacy snapshot, which included local grievance and demo-user data.
+    localStorage.removeItem('the-loop-v1')
+    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
   } catch {
-    return initialState()
+    return 'light'
   }
 }
 
@@ -225,14 +221,10 @@ function reducer(state, action) {
     }
     case 'READ_NOTIFICATIONS':
       return { ...state, notifications: state.notifications.map((n) => ({ ...n, read: true })) }
-    case 'SIGN_IN':
-      return { ...state, user: { ...state.user, signedIn: true } }
-    case 'SIGN_OUT':
-      return { ...state, user: { ...state.user, signedIn: false } }
     case 'THEME':
       return { ...state, theme: action.theme }
     case 'RESET':
-      return initialState()
+      return initialState(state.theme)
     default:
       return state
   }
@@ -241,21 +233,49 @@ function reducer(state, action) {
 const Ctx = createContext(null)
 
 export function AppProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, undefined, load)
+  const [state, dispatch] = useReducer(reducer, undefined, () => initialState(loadTheme()))
+  const [session, setSession] = useState({ status: 'loading', user: null })
 
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state))
+      localStorage.setItem(THEME_KEY, state.theme)
     } catch {
-      /* storage full or blocked: prototype still works in memory */
+      /* Theme preference is optional when storage is blocked. */
     }
-  }, [state])
+  }, [state.theme])
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', state.theme === 'dark')
   }, [state.theme])
 
-  const api = useMemo(() => ({ state, dispatch }), [state])
+  useEffect(() => {
+    let mounted = true
+    const expire = () => {
+      if (!mounted) return
+      dispatch({ type: 'RESET' })
+      setSession({ status: 'unauthenticated', user: null })
+    }
+    setSessionExpiredHandler(expire)
+    bootstrapSession().then((user) => {
+      if (mounted) setSession(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
+    })
+    return () => {
+      mounted = false
+      setSessionExpiredHandler(null)
+    }
+  }, [])
+
+  const signIn = async (email, password) => {
+    const data = await apiLogin(email, password)
+    setSession({ status: 'authenticated', user: data.user })
+    return data.user
+  }
+  const signOut = async () => {
+    try { await apiLogout() } catch { /* Local sign-out still completes when the API is unavailable. */ }
+    dispatch({ type: 'RESET' })
+    setSession({ status: 'unauthenticated', user: null })
+  }
+  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest }), [state, session])
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 

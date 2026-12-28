@@ -26,7 +26,7 @@ function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
 }
 
 export default function Profile({ onLogin }) {
-  const { state, dispatch } = useApp()
+  const { state, dispatch, session, signOut } = useApp()
   const d = derive(state)
   const [open, setOpen] = useState('')
   const dark = state.theme === 'dark'
@@ -36,7 +36,7 @@ export default function Profile({ onLogin }) {
     if (next === 'notifications' && d.unread > 0) dispatch({ type: 'READ_NOTIFICATIONS' })
   }
   const complaints = [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
-  const user = state.user
+  const user = session.user
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
@@ -58,9 +58,9 @@ export default function Profile({ onLogin }) {
           </div>
 
           <div className="p-5 md:p-5 lg:p-6">
-            <h1 className="font-serif text-[27px] font-semibold leading-tight text-ink lg:text-[30px]">{user.name}</h1>
-            <p className="mt-0.5 text-[14px] text-muted">Citizen ID: {user.citizenId}</p>
-            {!user.signedIn && (
+            <h1 className="font-serif text-[27px] font-semibold leading-tight text-ink lg:text-[30px]">{user?.displayName || 'Guest profile'}</h1>
+            {user && <p className="mt-0.5 text-[14px] text-muted">{user.email} · {user.role}</p>}
+            {!user && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
                 <p className="text-[13px] text-muted">Demo citizen profile.</p>
                 <button onClick={onLogin} className="min-h-[40px] rounded-full bg-brand px-5 text-[13px] font-semibold text-brandink hover:opacity-90">Sign in</button>
@@ -146,10 +146,10 @@ export default function Profile({ onLogin }) {
                   <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset demo data</span>
                   <ChevronRight className="h-4 w-4 text-muted" />
                 </button>
-                {user.signedIn && (
+                {user && (
                   <button
                     onClick={() => {
-                      dispatch({ type: 'SIGN_OUT' })
+                      void signOut()
                       navigate('')
                     }}
                     className="flex min-h-[48px] w-full items-center gap-2 rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-danger"

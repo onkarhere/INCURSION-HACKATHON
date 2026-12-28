@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut, BriefcaseBusiness } from 'lucide-react'
 import { useApp } from './store.jsx'
 import { Logo, Sheet, Btn } from './components/ui.jsx'
 import Home from './pages/Home.jsx'
@@ -31,24 +31,28 @@ function useRoute() {
   return hash.replace(/^#\/?/, '')
 }
 
-const NAV = [
-  { label: 'Home', to: '' },
-  { label: 'File Grievance', to: 'file' },
-  { label: 'Track', to: 'track' },
-  { label: 'Transparency', to: 'transparency' },
-  { label: 'Officer', to: 'officer' },
-  { label: 'About', to: 'about' },
-]
+function navigationFor(role) {
+  const nav = [{ label: 'Home', to: '' }, { label: 'Track', to: 'track' }, { label: 'Transparency', to: 'transparency' }]
+  if (role === 'CITIZEN') nav.splice(1, 0, { label: 'File Grievance', to: 'file' })
+  if (role === 'OFFICER') nav.push({ label: 'Officer Workspace', to: 'officer' })
+  if (role === 'ASSIGNER') nav.push({ label: 'Assignments', to: 'assignments' })
+  nav.push({ label: 'About', to: 'about' })
+  return nav
+}
 
 function Header({ route, onLogin, onAbout }) {
-  const { state, dispatch } = useApp()
+  const { state, session } = useApp()
   const dark = state.theme === 'dark'
+  const nav = navigationFor(session.user?.role)
+  const accountRoute = session.user?.role === 'OFFICER' ? 'officer'
+    : session.user?.role === 'ASSIGNER' ? 'assignments'
+      : session.user?.role === 'OVERSIGHT' ? 'transparency' : 'profile'
   return (
     <header className="sticky top-0 z-40 hidden border-b border-line/70 bg-bg/85 backdrop-blur-md md:block">
       <div className="mx-auto flex h-[66px] max-w-[1280px] items-center justify-between px-6 lg:h-[76px] lg:px-8">
         <Logo />
         <nav className="flex items-center gap-4 lg:gap-8" aria-label="Main">
-          {NAV.map((n) => {
+          {nav.map((n) => {
             const active = n.to === 'about' ? false : n.to === '' ? route === '' || route.startsWith('complaint') : route === n.to || (n.to === 'track' && route.startsWith('track')) || (n.to === 'officer' && route.startsWith('officer'))
             return (
               <a
@@ -77,10 +81,10 @@ function Header({ route, onLogin, onAbout }) {
           >
             {dark ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
           </button>
-          {state.user.signedIn ? (
-            <a href="#/profile" aria-label="Open profile" className="flex items-center gap-2 rounded-full bg-brand py-1.5 pl-1.5 pr-1.5 text-sm font-semibold text-brandink hover:opacity-90 lg:pr-4">
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-clay text-xs font-bold text-white">{state.user.name[0]}</span>
-              <span className="hidden lg:inline">{state.user.name.split(' ')[0]}</span>
+          {session.user ? (
+            <a href={'#/' + accountRoute} aria-label="Open account workspace" className="flex items-center gap-2 rounded-full bg-brand py-1.5 pl-1.5 pr-1.5 text-sm font-semibold text-brandink hover:opacity-90 lg:pr-4">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-clay text-xs font-bold text-white">{(session.user.displayName || session.user.email)[0].toUpperCase()}</span>
+              <span className="hidden lg:inline">{(session.user.displayName || session.user.email).split(' ')[0]}</span>
             </a>
           ) : (
             <button onClick={onLogin} className="h-10 rounded-full bg-brand px-5 text-sm font-semibold text-brandink transition hover:opacity-90 lg:px-7">
@@ -93,17 +97,24 @@ function Header({ route, onLogin, onAbout }) {
   )
 }
 
-function MobileNav({ route }) {
+function MobileNav({ route, role }) {
   const tabs = [
     { label: 'Home', to: '', icon: HomeIcon, match: (r) => r === '' || r.startsWith('complaint') || r === 'file' },
     { label: 'Track', to: 'track', icon: Search, match: (r) => r.startsWith('track') || r.startsWith('officer') },
     { label: 'Transparency', to: 'transparency', icon: BarChart3, match: (r) => r.startsWith('transparency') },
-    { label: 'Profile', to: 'profile', icon: User, match: (r) => r.startsWith('profile') },
+    role === 'OVERSIGHT'
+      ? null
+      : role === 'OFFICER'
+      ? { label: 'Workspace', to: 'officer', icon: BriefcaseBusiness, match: (r) => r.startsWith('officer') }
+      : role === 'ASSIGNER'
+        ? { label: 'Assignments', to: 'assignments', icon: BriefcaseBusiness, match: (r) => r.startsWith('assignments') }
+        : { label: 'Profile', to: 'profile', icon: User, match: (r) => r.startsWith('profile') },
   ]
+  const visibleTabs = tabs.filter(Boolean)
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md md:hidden" aria-label="Main navigation">
-      <div className="mx-auto grid max-w-md grid-cols-4 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2">
-        {tabs.map((t) => {
+      <div className={'mx-auto grid max-w-md px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 ' + (visibleTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
+        {visibleTabs.map((t) => {
           const active = t.match(route)
           const Icon = t.icon
           return (
@@ -121,50 +132,107 @@ function MobileNav({ route }) {
 }
 
 function LoginSheet({ open, onClose }) {
-  const { dispatch } = useApp()
-  const [name, setName] = useState('Onkar Mukewar')
-  const [phone, setPhone] = useState('9876543210')
+  const { signIn } = useApp()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [errorId, setErrorId] = useState('')
+  const submit = async (event) => {
+    event.preventDefault()
+    if (pending) return
+    setPending(true)
+    setError('')
+    setErrorId('')
+    try {
+      await signIn(email.trim(), password)
+      setPassword('')
+      onClose(true)
+    } catch (err) {
+      setError(err?.code === 'INVALID_CREDENTIALS'
+        ? 'Email or password is incorrect.'
+        : err?.code === 'RATE_LIMITED'
+          ? 'Too many login attempts. Try again later.'
+          : err?.kind === 'validation'
+            ? 'Enter a valid email and password.'
+            : err?.message || 'Unable to sign in. Check the connection and try again.')
+      setErrorId(err?.requestId || '')
+    } finally {
+      setPending(false)
+    }
+  }
   return (
     <Sheet open={open} onClose={onClose} title="Welcome to The Loop">
       <p className="mb-5 text-sm text-muted">
-        This is a prototype. Sign in with the demo citizen account to file, track and verify grievances. Any details work.
+        Sign in with the email and password for your provisioned synthetic account.
       </p>
-      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Full name</label>
-      <input value={name} onChange={(e) => setName(e.target.value)} className="mb-4 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Mobile number</label>
-      <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} inputMode="numeric" className="mb-6 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-      <Btn
-        variant="dark"
-        className="w-full"
-        disabled={!name.trim() || phone.length < 10}
-        onClick={() => {
-          dispatch({ type: 'SIGN_IN' })
-          onClose()
-          navigate('profile')
-        }}
-      >
-        Continue as Citizen
-      </Btn>
-      <p className="mt-3 text-center text-xs text-muted">Demo mode · no OTP · no real data is stored</p>
+      <form onSubmit={submit}>
+        <label htmlFor="login-email" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Email</label>
+        <input id="login-email" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="mb-4 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
+        <label htmlFor="login-password" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Password</label>
+        <input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className="mb-4 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
+        {error && <p role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger">{error}{errorId && <span className="mt-1 block text-xs">Request ID: {errorId}</span>}</p>}
+        <Btn variant="dark" as="button" type="submit" className="w-full" disabled={!email.trim() || !password || pending}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Btn>
+      </form>
+      <p className="mt-3 text-center text-xs text-muted">Synthetic accounts only · no public registration</p>
     </Sheet>
   )
 }
 
+function AccessNotice({ role, required }) {
+  return <section className="mx-auto max-w-xl px-5 py-20 text-center"><div className="rounded-[28px] border border-line bg-surface p-8 shadow-card"><h1 className="font-serif text-3xl font-semibold">Workspace unavailable</h1><p className="mt-3 text-sm leading-relaxed text-muted">This route is for {required}. You are signed in as {role}.</p><a href="#/" className="mt-6 inline-flex rounded-full bg-brand px-5 py-3 text-sm font-semibold text-brandink">Return home</a></div></section>
+}
+
+function AssignmentNotice() {
+  return <section className="mx-auto max-w-xl px-5 py-20 text-center"><div className="rounded-[28px] border border-line bg-surface p-8 shadow-card"><h1 className="font-serif text-3xl font-semibold">Assignment workspace</h1><p className="mt-3 text-sm leading-relaxed text-muted">You are signed in with the ASSIGNER role. Assignment workflow integration is scheduled for a later milestone.</p><a href="#/transparency" className="mt-6 inline-flex rounded-full bg-brand px-5 py-3 text-sm font-semibold text-brandink">View transparency</a></div></section>
+}
+
 export default function App() {
   const route = useRoute()
-  const { state, dispatch } = useApp()
+  const { state, session, signOut } = useApp()
   const [loginOpen, setLoginOpen] = useState(false)
+  const returnTo = useRef('profile')
+
+  const openLogin = (target = 'profile') => {
+    returnTo.current = target
+    setLoginOpen(true)
+  }
+  const closeLogin = (success = false) => {
+    setLoginOpen(false)
+    if (success) navigate(returnTo.current || 'profile')
+  }
 
   const seg = route.split('/')
+  const roleForRoute = route === 'file' || route === 'profile' || seg[0] === 'complaint' ? 'CITIZEN'
+    : route === 'officer' || route.startsWith('officer/') ? 'OFFICER'
+      : route === 'assignments' ? 'ASSIGNER' : null
+  useEffect(() => {
+    if (session.status === 'loading' || !roleForRoute) return
+    if (!session.user) {
+      returnTo.current = route
+      navigate('')
+      setLoginOpen(true)
+    }
+  }, [route, session.status, session.user, roleForRoute])
+
   let page
-  if (route === '') page = <Home onLogin={() => setLoginOpen(true)} />
+  if (session.status === 'loading') page = <div className="mx-auto max-w-xl px-5 py-24 text-center text-sm text-muted" role="status">Restoring session…</div>
+  else if (route === '') page = <Home onLogin={() => openLogin('profile')} />
   else if (route === 'file') page = <FileGrievance />
   else if (seg[0] === 'track') page = <Track id={seg[1] ? decodeURIComponent(seg[1]) : ''} />
   else if (seg[0] === 'complaint') page = <ComplaintDetails id={decodeURIComponent(seg[1] || '')} />
   else if (route === 'transparency') page = <Transparency />
-  else if (route === 'profile') page = <Profile onLogin={() => setLoginOpen(true)} />
-  else if (seg[0] === 'officer') page = <Officer id={seg[1] ? decodeURIComponent(seg[1]) : ''} />
-  else page = <Home onLogin={() => setLoginOpen(true)} />
+  else if (route === 'profile') page = <Profile onLogin={() => openLogin('profile')} />
+  else if (route === 'assignments') page = session.user?.role === 'ASSIGNER' ? <AssignmentNotice /> : <AccessNotice role={session.user?.role || 'Guest'} required="ASSIGNER" />
+  else if (seg[0] === 'officer') page = session.user?.role === 'OFFICER' ? <Officer id={seg[1] ? decodeURIComponent(seg[1]) : ''} /> : <AccessNotice role={session.user?.role || 'Guest'} required="OFFICER" />
+  else page = <Home onLogin={() => openLogin('profile')} />
+
+  if (roleForRoute && session.status !== 'loading') {
+    if (!session.user) page = <Home onLogin={() => openLogin(route)} />
+    else if (session.user.role !== roleForRoute) page = <AccessNotice role={session.user.role} required={roleForRoute} />
+  }
 
   const onAbout = () => {
     if (route !== '') {
@@ -178,7 +246,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-bg text-ink">
       <a href="#/" className="sr-only focus:not-sr-only">Skip to content</a>
-      <Header route={route} onLogin={() => setLoginOpen(true)} onAbout={onAbout} />
+      <Header route={route} onLogin={() => openLogin('profile')} onAbout={onAbout} />
       <main className="pb-28 md:pb-0">{page}</main>
 
       <footer className="hidden border-t border-line bg-bg2/60 md:block">
@@ -189,16 +257,17 @@ export default function App() {
           </div>
           <div className="flex items-center gap-5">
             <a href="#/transparency" className="hover:text-ink">Transparency</a>
-            <a href="#/officer" className="hover:text-ink">Officer Workspace</a>
-            <button onClick={() => dispatch({ type: 'SIGN_OUT' })} className="inline-flex items-center gap-1.5 hover:text-ink">
-              <LogOut className="h-4 w-4" /> Reset session
-            </button>
+            {session.user?.role === 'OFFICER' && <a href="#/officer" className="hover:text-ink">Officer Workspace</a>}
+            {session.user?.role === 'ASSIGNER' && <a href="#/assignments" className="hover:text-ink">Assignments</a>}
+            {session.user && <button onClick={() => { void signOut(); navigate('') }} className="inline-flex items-center gap-1.5 hover:text-ink">
+              <LogOut className="h-4 w-4" /> Sign out
+            </button>}
           </div>
         </div>
       </footer>
 
-      <MobileNav route={route} />
-      <LoginSheet open={loginOpen} onClose={() => setLoginOpen(false)} />
+      <MobileNav route={route} role={session.user?.role} />
+      <LoginSheet open={loginOpen} onClose={closeLogin} />
     </div>
   )
 }
