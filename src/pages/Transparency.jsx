@@ -10,7 +10,7 @@ function DeptRow({ d, max = 100, rank }) {
     <div className="flex items-center gap-3 py-3">
       {rank && <span className="w-4 text-xs font-semibold text-muted">{rank}</span>}
       <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-surface2 text-[11px] font-bold text-ink">
-        {d.icon ? <img src={d.icon} alt="" className="h-full w-full object-cover" /> : d.name.slice(0, 3)}
+        {d.icon ? <img src={d.icon} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : d.name.slice(0, 3)}
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">

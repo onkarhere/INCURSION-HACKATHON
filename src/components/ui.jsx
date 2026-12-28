@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { Infinity as LoopMark, X, Check, AlertCircle } from 'lucide-react'
+import { Infinity as LoopMark, X, AlertCircle } from 'lucide-react'
 import { STATUS } from '../data.js'
+
+// Tracks a CSS media query without keeping two copies of the page in the DOM.
+export function useMediaQuery(query) {
+  const [matches, setMatches] = useState(() => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query).matches : false))
+  useEffect(() => {
+    if (!window.matchMedia) return
+    const mq = window.matchMedia(query)
+    const onChange = () => setMatches(mq.matches)
+    onChange()
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [query])
+  return matches
+}
 
 const clamp01 = (n) => Math.max(0, Math.min(1, n))
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -48,14 +62,7 @@ function useReveal(duration) {
   return [ref, progress]
 }
 
-export const toneText = {
-  sage: 'text-sage',
-  amber: 'text-amber',
-  blue: 'text-blue',
-  danger: 'text-danger',
-  clay: 'text-clay',
-}
-export const toneBg = {
+const toneBg = {
   sage: 'bg-sagesoft text-sage',
   amber: 'bg-ambersoft text-amber',
   blue: 'bg-bluesoft text-blue',
@@ -296,25 +303,34 @@ export function FieldError({ children, className = '' }) {
 }
 
 export function Sheet({ open, onClose, title, children, wide = false }) {
+  // Keep the latest close handler without restarting the key and scroll effects.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  const panelRef = useRef(null)
   useEffect(() => {
     if (!open) return
-    const onKey = (e) => e.key === 'Escape' && onClose()
+    const previous = document.activeElement
+    const onKey = (e) => e.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
+    panelRef.current?.focus()
     return () => {
       window.removeEventListener('keydown', onKey)
       document.body.style.overflow = ''
+      if (previous instanceof HTMLElement) previous.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
   if (!open) return null
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center">
       <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px]" onClick={onClose} />
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={'relative max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-surface p-6 shadow-soft animate-rise sm:rounded-3xl ' + (wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}
+        className={'relative max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-surface p-6 shadow-soft outline-none animate-rise sm:rounded-3xl ' + (wide ? 'sm:max-w-2xl' : 'sm:max-w-md')}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <h3 className="font-serif text-2xl font-semibold text-ink">{title}</h3>
@@ -328,19 +344,3 @@ export function Sheet({ open, onClose, title, children, wide = false }) {
   )
 }
 
-export function CheckRow({ children }) {
-  return (
-    <li className="flex items-start gap-2 text-sm text-muted">
-      <Check className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
-      <span>{children}</span>
-    </li>
-  )
-}
-
-export function ImageSlot({ src, alt, className = '', fallback = 'bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]' }) {
-  return (
-    <div className={'overflow-hidden ' + fallback + ' ' + className}>
-      {src && <img src={src} alt={alt} className="h-full w-full object-cover" loading="lazy" />}
-    </div>
-  )
-}

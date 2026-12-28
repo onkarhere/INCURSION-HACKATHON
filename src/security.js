@@ -22,7 +22,7 @@ export const LIMITS = {
   fileMB: 5,
 }
 
-export const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4']
+const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4']
 export const ACCEPT_ATTR = FILE_TYPES.join(',')
 export const FILE_HINT = 'JPG, PNG, PDF or MP4 · up to 5 MB each · max 4 files'
 const EXT_OK = /\.(jpe?g|png|webp|pdf|mp4)$/i
@@ -128,7 +128,8 @@ export function checkFiles(fileList, slotsLeft = LIMITS.files) {
   const errors = []
   let slots = Math.max(0, slotsLeft)
   for (const f of files) {
-    const typeOk = FILE_TYPES.includes(f.type) || (String(f.type).startsWith('image/') && EXT_OK.test(f.name || ''))
+    // Trust only the exact MIME types we render. An empty type may fall back to the extension.
+    const typeOk = FILE_TYPES.includes(f.type) || (!f.type && EXT_OK.test(f.name || ''))
     if (!typeOk) {
       errors.push(`“${shortName(f.name)}” is not a JPG, PNG, PDF or MP4.`)
       continue

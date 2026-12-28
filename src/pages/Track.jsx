@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowLeft, Search, ArrowRight, Check, MoreHorizontal, CalendarDays, FileText, FastForward, ShieldAlert, ShieldCheck, Clock, MapPin } from 'lucide-react'
 import { useApp, fmtDate, slaInfo, timeAgo } from '../store.jsx'
-import { navigate } from '../App.jsx'
+import { navigate } from '../router.js'
 import { StatusStamp, Btn, SectionLabel, FieldError } from '../components/ui.jsx'
 import { LIMITS, cleanInput, validateTrackingId } from '../security.js'
 
@@ -59,7 +59,7 @@ function SearchPanel({ go }) {
         {sorted.map((g) => (
           <a key={g.id} href={'#/track/' + g.id} className={'flex items-center gap-3 rounded-2xl border p-3 transition hover:border-clay/50 ' + (g.featured ? 'border-clay/50 bg-[var(--amber-soft)]' : 'border-line bg-bg')}>
             <div className="h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-              <img src={g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
+              <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
@@ -100,7 +100,7 @@ function TrackDetail({ g }) {
       {/* Summary card */}
       <a href={'#/complaint/' + g.id} className="mt-5 flex items-center gap-4 rounded-[24px] border border-line bg-bg p-4 transition hover:border-clay/50 md:mt-4 md:p-5">
         <div className="h-[70px] w-[74px] shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] md:h-[84px] md:w-[96px]">
-          <img src={g.image || g.mobileImage || '/img/track-road.jpg'} alt="" className="h-full w-full object-cover" />
+          <img src={g.image || g.mobileImage || '/img/track-road.jpg'} alt="" decoding="async" className="h-full w-full object-cover" />
         </div>
         <div className="min-w-0 flex-1">
           <span className="block truncate whitespace-nowrap font-serif text-[15.5px] font-bold tracking-wide text-ink md:text-[17px]">{g.id}</span>

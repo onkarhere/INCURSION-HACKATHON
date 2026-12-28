@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight, Sun, Moon } from 'lucide-react'
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, Sun, Moon } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
-import { navigate } from '../App.jsx'
-import { Badge, StatusStamp, SectionLabel, Logo } from '../components/ui.jsx'
+import { navigate } from '../router.js'
+import { CountUp, StatusStamp, SectionLabel, Logo, useMediaQuery } from '../components/ui.jsx'
 
 const STEPS = [
   {
@@ -59,56 +58,11 @@ const STATS = [
   { value: 16, suffix: '', label: 'Departments Online', icon: Landmark, tone: 'clay' },
 ]
 
-function StatsCounter({ value, suffix = '', duration = 1.5, className = '' }) {
-  const ref = useRef(null)
-  const [display, setDisplay] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? value : 0,
-  )
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      setDisplay(value)
-      return
-    }
-    let raf = 0
-    let start = 0
-    const tick = (now) => {
-      if (!start) start = now
-      const t = Math.min((now - start) / (duration * 1000), 1)
-      setDisplay(value * (1 - Math.pow(1 - t, 3)))
-      if (t < 1) raf = requestAnimationFrame(tick)
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect()
-          raf = requestAnimationFrame(tick)
-        }
-      },
-      { rootMargin: '0px 0px -80px 0px' },
-    )
-    io.observe(el)
-    return () => {
-      io.disconnect()
-      cancelAnimationFrame(raf)
-    }
-  }, [value, duration])
-
-  return (
-    <span ref={ref} className={'tabular-nums ' + className}>
-      {Math.round(display)}
-      {suffix}
-    </span>
-  )
-}
-
 function HowItWorksPanel({ className = '' }) {
   return (
     <div
       className={
-        'rounded-[34px] border border-[#f2e0cf] bg-[#fbf1e5] p-5 pb-7 shadow-[0_18px_40px_-24px_rgba(120,80,45,0.35)] dark:border-line dark:bg-surface2 sm:p-8 sm:pb-9 lg:p-10 lg:pb-11 ' +
+        'rounded-[34px] border border-[#f2e0cf] bg-[#fbf1e5] p-5 pb-7 shadow-[0_18px_40px_-24px_rgba(120,80,45,0.35)] dark:border-line dark:bg-surface2 sm:p-8 sm:pb-9 ' +
         className
       }
     >
@@ -117,7 +71,7 @@ function HowItWorksPanel({ className = '' }) {
         <span className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#9a744f] dark:text-muted">How it works</span>
         <span className="h-px w-7 bg-clay/60 sm:w-9" />
       </div>
-      <h2 className="mt-3 text-balance text-center font-serif text-[25px] font-semibold leading-[1.12] tracking-[-0.01em] text-ink sm:text-[32px] lg:text-[36px]">
+      <h2 className="mt-3 text-balance text-center font-serif text-[25px] font-semibold leading-[1.12] tracking-[-0.01em] text-ink sm:text-[32px]">
         One Platform. One Lifecycle.
       </h2>
       <p className="mx-auto mt-2 text-balance max-w-[380px] text-center text-[13.5px] leading-relaxed text-muted sm:text-[15px]">
@@ -176,7 +130,7 @@ function ActivityRow({ g, mobile = false }) {
   return (
     <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
       <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
-        <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
+        <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition group-hover:scale-105" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">{g.title}</p>
@@ -208,13 +162,14 @@ export default function Home({ onLogin }) {
   const d = derive(state)
   const recent = d.recent
   const dark = state.theme === 'dark'
+  const isDesktop = useMediaQuery('(min-width: 768px)')
 
-  return (
-    <>
-      {/* ---------------------------- MOBILE HOME ---------------------------- */}
-      <div className="relative overflow-hidden pb-6 md:hidden">
+  // Render only the active layout. This halves the DOM and avoids hidden observers.
+  if (!isDesktop) {
+    return (
+      <div className="relative overflow-hidden pb-6">
         <div className="absolute right-[-30px] top-[96px] h-[300px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
-          <img src="/img/hero-building.jpg" alt="" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
+          <img src="/img/hero-building.jpg" alt="" fetchpriority="high" decoding="async" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
         </div>
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg dark:from-[#1b1411]/95 dark:via-[#1b1411]/55 dark:to-bg" />
 
@@ -253,14 +208,14 @@ export default function Home({ onLogin }) {
         <div className="relative mx-4 mt-8 grid grid-cols-3 rounded-[26px] border border-line bg-surface/90 px-2 py-5 shadow-card backdrop-blur">
           {STATS.slice(0, 3).map((s, i) => {
             const Icon = s.icon
-            const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
+            const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
             return (
               <div key={s.label} className={'flex flex-col items-center px-1 text-center ' + (i < 2 ? 'border-r border-line' : '')}>
                 <span className={'mb-2 grid h-8 w-8 place-items-center rounded-full ' + iconBg}>
                   <Icon className="h-4 w-4" strokeWidth={2.4} />
                 </span>
                 <span className="font-serif text-[22px] font-bold leading-none text-ink">
-                  <StatsCounter value={s.value} suffix={s.suffix} />
+                  <CountUp value={s.value} suffix={s.suffix} />
                 </span>
                 <span className="mt-1.5 text-[11px] leading-tight text-muted">{s.label}</span>
               </div>
@@ -280,13 +235,15 @@ export default function Home({ onLogin }) {
           <ActivityList items={recent} mobile />
         </div>
       </div>
+    )
+  }
 
-      {/* ---------------------------- DESKTOP HOME ---------------------------- */}
-      <div className="hidden md:block">
+  return (
+    <div>
         <section className="relative">
           <div className="relative mx-auto max-w-[1536px] overflow-hidden">
             <div className="absolute inset-y-0 right-0 w-[64%] lg:w-[60%]">
-              <img src="/img/hero-building.jpg" alt="Indian government building at sunrise" className="h-full w-full object-cover object-[60%_center]" />
+              <img src="/img/hero-building.jpg" alt="Indian government building at sunrise" fetchpriority="high" decoding="async" className="h-full w-full object-cover object-[60%_center]" />
               <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/40 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-bg to-transparent" />
             </div>
@@ -333,7 +290,7 @@ export default function Home({ onLogin }) {
           <div className="grid grid-cols-4 rounded-[30px] border border-line bg-surface px-2 py-6 shadow-soft lg:px-4 lg:py-7">
             {STATS.map((s, i) => {
               const Icon = s.icon
-              const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
+              const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
               return (
                 <div key={s.label} className={'flex min-w-0 flex-col items-center justify-center gap-2 px-2 text-center lg:flex-row lg:gap-4 lg:text-left ' + (i < 3 ? 'border-r border-line' : '')}>
                   <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-full lg:h-11 lg:w-11 ' + iconBg}>
@@ -341,7 +298,7 @@ export default function Home({ onLogin }) {
                   </span>
                   <div>
                     <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">
-                      <StatsCounter value={s.value} suffix={s.suffix} />
+                      <CountUp value={s.value} suffix={s.suffix} />
                     </p>
                     <p className="mt-1.5 text-[12px] leading-tight text-muted lg:text-[13px]">{s.label}</p>
                   </div>
@@ -361,7 +318,7 @@ export default function Home({ onLogin }) {
                 One Lifecycle.
               </h2>
               <p className="mt-3 max-w-[420px] text-[15px] leading-relaxed text-muted lg:max-w-[230px] lg:text-[15px]">A transparent journey, from complaint to verified resolution.</p>
-              <button onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })} className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-semibold text-clay hover:underline lg:mt-4">
+              <button onClick={() => navigate('transparency')} className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-semibold text-clay hover:underline lg:mt-4">
                 Learn More <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -398,7 +355,7 @@ export default function Home({ onLogin }) {
             </div>
 
             <a href="#/transparency" className="group relative flex min-h-[250px] flex-col justify-center overflow-hidden rounded-[28px] bg-[#2a1a12] p-7 text-white shadow-soft lg:min-h-0 lg:p-9">
-              <img src="/img/india-map.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover opacity-90 transition duration-500 group-hover:scale-[1.03]" />
+              <img src="/img/india-map.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover opacity-90 transition duration-500 group-hover:scale-[1.03]" />
               <div className="absolute inset-0 bg-gradient-to-r from-[#2a1a12] via-[#2a1a12]/85 to-transparent" />
               <div className="relative max-w-[340px]">
                 <h3 className="font-serif text-[28px] font-medium leading-[1.12] text-[#fdf3e7] lg:text-[32px]">
@@ -413,7 +370,6 @@ export default function Home({ onLogin }) {
             </a>
           </div>
         </section>
-      </div>
-    </>
+    </div>
   )
 }

@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, Briefcase, AlertTriangle, ShieldCheck, Hourglass, Check, Clock, Upload, CalendarDays, Building2, User, FileText, ShieldAlert, FastForward } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, Briefcase, AlertTriangle, ShieldCheck, Hourglass, Check, Upload, CalendarDays, Building2, User, FileText, ShieldAlert } from 'lucide-react'
 import { useApp, fmtDate, timeAgo, slaInfo, derive } from '../store.jsx'
-import { navigate } from '../App.jsx'
-import { StatusBadge, SectionLabel, ImageSlot, FieldError } from '../components/ui.jsx'
+import { navigate } from '../router.js'
+import { StatusBadge, SectionLabel, FieldError } from '../components/ui.jsx'
 import {
   ACCEPT_ATTR, LIMITS, useActionGuard, checkFiles, cleanInput, cleanLine, looksUnsafe,
   validateOfficerName, validateRemark,
@@ -25,7 +25,7 @@ function matchFilter(g, f) {
 
 const ORDER = { disputed: 0, in_progress: 1, assigned: 2, filed: 3, resolved: 4, verified: 5 }
 
-export function sortForOfficer(list) {
+function sortForOfficer(list) {
   return [...list].sort((a, b) => {
     const oa = ORDER[a.status] ?? 9
     const ob = ORDER[b.status] ?? 9
@@ -40,7 +40,7 @@ export function sortForOfficer(list) {
 function Kpi({ icon: Icon, value, label, tone = 'clay', hint }) {
   const tones = {
     sage: 'bg-sagesoft text-sage',
-    amber: 'bg-ambersoft text-amber',
+    amber: 'bg-[var(--amber-soft)] text-amber',
     blue: 'bg-bluesoft text-blue',
     danger: 'bg-dangersoft text-danger',
     clay: 'bg-[var(--amber-soft)] text-clay',
@@ -71,13 +71,16 @@ function CasePanel({ g, onBack }) {
   const [fileError, setFileError] = useState('')
   const [busy, run] = useActionGuard()
   const fileRef = useRef(null)
+  const flashTimer = useRef(null)
+  useEffect(() => () => clearTimeout(flashTimer.current), [])
   const officerErr = validateOfficerName(officer)
   const noteErr = note.trim() && looksUnsafe(note) ? 'Remove links or code from the action note.' : ''
   const remarkErr = validateRemark(remark)
 
   const say = (msg) => {
     setFlash(msg)
-    setTimeout(() => setFlash(''), 2200)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setFlash(''), 2200)
   }
 
   const assign = () =>
@@ -124,7 +127,7 @@ function CasePanel({ g, onBack }) {
       <div className="mt-4 flex flex-wrap items-center gap-2 md:mt-0">
         <span className="font-serif text-[17px] font-bold tracking-wide text-clay lg:text-[19px]">{g.id}</span>
         <StatusBadge status={g.status} />
-        <span className={'ml-auto rounded-full px-3 py-1 text-[11.5px] font-bold ' + (g.priority === 'High' ? 'bg-dangersoft text-danger' : g.priority === 'Medium' ? 'bg-ambersoft text-amber' : 'bg-bluesoft text-blue')}>{g.priority} priority</span>
+        <span className={'ml-auto rounded-full px-3 py-1 text-[11.5px] font-bold ' + (g.priority === 'High' ? 'bg-dangersoft text-danger' : g.priority === 'Medium' ? 'bg-[var(--amber-soft)] text-amber' : 'bg-bluesoft text-blue')}>{g.priority} priority</span>
       </div>
       <h2 className="mt-2 font-serif text-[26px] font-semibold leading-tight text-ink lg:text-[30px]">{g.title}</h2>
       <p className="mt-2 text-[14.5px] leading-relaxed text-muted lg:text-[15px]">{g.description}</p>
@@ -458,7 +461,7 @@ export default function Officer({ id }) {
                   className={'flex items-center gap-3 rounded-2xl border p-3 transition ' + (selected ? 'border-clay bg-[var(--amber-soft)]' : 'border-line bg-bg hover:border-clay/50')}
                 >
                   <div className="h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-                    <img src={g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
+                    <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>

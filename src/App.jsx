@@ -1,35 +1,45 @@
-import { useEffect, useState } from 'react'
+import { Component, lazy, Suspense, useState } from 'react'
 import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut } from 'lucide-react'
 import { useApp } from './store.jsx'
 import { Logo, Sheet, Btn, FieldError } from './components/ui.jsx'
 import { cleanInput, cleanLine, validateName, validatePhone, useActionGuard } from './security.js'
+import { navigate, safeDecode, useRoute } from './router.js'
 import Home from './pages/Home.jsx'
-import FileGrievance from './pages/FileGrievance.jsx'
-import Track from './pages/Track.jsx'
-import ComplaintDetails from './pages/ComplaintDetails.jsx'
-import Transparency from './pages/Transparency.jsx'
-import Profile from './pages/Profile.jsx'
-import Officer from './pages/Officer.jsx'
 
-export function navigate(to) {
-  if (location.hash === '#/' + to) {
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-    return
-  }
-  location.hash = '#/' + to
+// Secondary pages load on demand, so the first screen ships less code.
+const FileGrievance = lazy(() => import('./pages/FileGrievance.jsx'))
+const Track = lazy(() => import('./pages/Track.jsx'))
+const ComplaintDetails = lazy(() => import('./pages/ComplaintDetails.jsx'))
+const Transparency = lazy(() => import('./pages/Transparency.jsx'))
+const Profile = lazy(() => import('./pages/Profile.jsx'))
+const Officer = lazy(() => import('./pages/Officer.jsx'))
+
+function PageFallback() {
+  return (
+    <div className="grid min-h-[60vh] place-items-center text-sm text-muted" role="status" aria-live="polite">
+      Loading...
+    </div>
+  )
 }
 
-function useRoute() {
-  const [hash, setHash] = useState(location.hash)
-  useEffect(() => {
-    const onHash = () => {
-      setHash(location.hash)
-      window.scrollTo({ top: 0 })
-    }
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [])
-  return hash.replace(/^#\/?/, '')
+// Catches render errors so one broken view does not blank the whole app.
+class ErrorBoundary extends Component {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <div className="mx-auto max-w-md px-5 py-20 text-center">
+        <p className="font-serif text-2xl font-semibold text-ink">Something went off track</p>
+        <p className="mt-2 text-sm text-muted">Reload the page to return to The Loop.</p>
+        <button onClick={() => location.reload()} className="mt-5 min-h-[48px] rounded-full bg-brand px-6 text-sm font-semibold text-brandink">
+          Reload
+        </button>
+      </div>
+    )
+  }
 }
 
 const NAV = [
@@ -205,15 +215,16 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false)
 
   const seg = route.split('/')
+  const openLogin = () => setLoginOpen(true)
   let page
-  if (route === '') page = <Home onLogin={() => setLoginOpen(true)} />
+  if (route === '') page = <Home onLogin={openLogin} />
   else if (route === 'file') page = <FileGrievance />
-  else if (seg[0] === 'track') page = <Track id={seg[1] ? decodeURIComponent(seg[1]) : ''} />
-  else if (seg[0] === 'complaint') page = <ComplaintDetails id={decodeURIComponent(seg[1] || '')} />
+  else if (seg[0] === 'track') page = <Track id={safeDecode(seg[1])} />
+  else if (seg[0] === 'complaint') page = <ComplaintDetails id={safeDecode(seg[1])} />
   else if (route === 'transparency') page = <Transparency />
-  else if (route === 'profile') page = <Profile onLogin={() => setLoginOpen(true)} />
-  else if (seg[0] === 'officer') page = <Officer id={seg[1] ? decodeURIComponent(seg[1]) : ''} />
-  else page = <Home onLogin={() => setLoginOpen(true)} />
+  else if (route === 'profile') page = <Profile onLogin={openLogin} />
+  else if (seg[0] === 'officer') page = <Officer id={safeDecode(seg[1])} />
+  else page = <Home onLogin={openLogin} />
 
   const onAbout = () => {
     if (route !== '') {
@@ -226,9 +237,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-bg text-ink">
-      <a href="#/" className="sr-only focus:not-sr-only">Skip to content</a>
-      <Header route={route} onLogin={() => setLoginOpen(true)} onAbout={onAbout} />
-      <main className="pb-28 md:pb-0">{page}</main>
+      <a
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-brand focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-brandink"
+      >
+        Skip to content
+      </a>
+      <Header route={route} onLogin={openLogin} onAbout={onAbout} />
+      <main id="main" tabIndex={-1} className="pb-28 outline-none md:pb-0">
+        <ErrorBoundary key={route}>
+          <Suspense fallback={<PageFallback />}>{page}</Suspense>
+        </ErrorBoundary>
+      </main>
 
       <footer className="hidden border-t border-line bg-bg2/60 md:block">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4 px-6 py-7 text-[13px] text-muted lg:px-8 lg:text-sm">

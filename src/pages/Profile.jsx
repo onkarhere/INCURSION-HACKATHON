@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
-import { navigate } from '../App.jsx'
+import { navigate } from '../router.js'
 import { StatusBadge } from '../components/ui.jsx'
 
 function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
@@ -45,7 +45,7 @@ export default function Profile({ onLogin }) {
         <aside className="min-w-0 overflow-hidden rounded-[28px] border border-line bg-surface shadow-card md:sticky md:top-[86px]">
           <div className="relative h-[180px] md:h-[200px]">
             <div className="absolute inset-0 bg-gradient-to-br from-[#f7e9dc] via-[#f1dcc9] to-[#e7c3a0]" />
-            <img src="/img/profile-building.jpg" alt="" className="absolute right-0 top-0 h-full w-[46%] object-cover [mask-image:linear-gradient(to_left,black_50%,transparent_100%)]" />
+            <img src="/img/profile-building.jpg" alt="" loading="lazy" decoding="async" className="absolute right-0 top-0 h-full w-[46%] object-cover [mask-image:linear-gradient(to_left,black_50%,transparent_100%)]" />
             <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface/90 to-transparent" />
             <div className="absolute left-5 top-6">
               <span className="grid h-[78px] w-[78px] place-items-center rounded-full border-4 border-surface bg-[#e9d6c6] text-[#3a2114] shadow-card">
@@ -102,7 +102,7 @@ export default function Profile({ onLogin }) {
                 {complaints.map((g) => (
                   <a key={g.id} href={'#/complaint/' + g.id} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 hover:border-clay/50">
                     <div className="h-10 w-11 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-                      <img src={g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
+                      <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>

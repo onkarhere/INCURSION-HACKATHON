@@ -18,17 +18,38 @@ function initialState() {
   }
 }
 
+// Only keep saved records that have the fields the UI needs.
+function cleanGrievances(list) {
+  if (!Array.isArray(list)) return []
+  return list.filter(
+    (g) => g && typeof g === 'object' && typeof g.id === 'string' && typeof g.title === 'string' && Array.isArray(g.events),
+  )
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(KEY)
     if (!raw) return initialState()
     const s = JSON.parse(raw)
-    if (!s || !Array.isArray(s.grievances) || s.grievances.length === 0) return initialState()
-    const merged = { ...initialState(), ...s }
-    merged.user = { ...DEFAULT_USER, ...(merged.user || {}) }
+    if (!s || typeof s !== 'object') return initialState()
+    const grievances = cleanGrievances(s.grievances)
+    if (!grievances.length) return initialState()
+    const base = initialState()
+    const merged = { ...base, ...s, grievances }
+    if (!Array.isArray(merged.notifications)) merged.notifications = base.notifications
+    if (!Array.isArray(merged.depts) || !merged.depts.length) merged.depts = base.depts
+    if (!Array.isArray(merged.trend) || !merged.trend.length) merged.trend = base.trend
+
+    const savedUser = merged.user && typeof merged.user === 'object' ? merged.user : {}
+    merged.user = { ...DEFAULT_USER, ...savedUser }
+    merged.user.name = cleanLine(merged.user.name).slice(0, 60) || DEFAULT_USER.name
+    merged.user.phone = cleanLine(merged.user.phone).slice(0, 24) || DEFAULT_USER.phone
+    merged.user.signedIn = merged.user.signedIn === true
     if (!['citizen', 'officer'].includes(merged.user.role)) merged.user.role = 'citizen'
+
     // Dark mode is the default until the user picks a mode themselves.
-    if (merged.themeSet !== true) merged.theme = 'dark'
+    merged.themeSet = s.themeSet === true
+    merged.theme = merged.themeSet && s.theme === 'light' ? 'light' : 'dark'
     return merged
   } catch {
     return initialState()
@@ -274,7 +295,9 @@ export function AppProvider({ children }) {
   }, [state])
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', state.theme === 'dark')
+    const dark = state.theme === 'dark'
+    document.documentElement.classList.toggle('dark', dark)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1411' : '#fbf4ec')
   }, [state.theme])
 
   const api = useMemo(() => ({ state, dispatch }), [state])
@@ -334,7 +357,7 @@ export function slaInfo(g) {
 export function derive(state) {
   const gs = state.grievances
   const verified = gs.filter((g) => g.status === 'verified').length
-  const active = gs.filter((g) => !['verified'].includes(g.status)).length
+  const active = gs.filter((g) => g.status !== 'verified').length
   const awaiting = gs.filter((g) => g.status === 'resolved')
   const recent = [...gs].sort((a, b) => new Date(b.lastUpdateAt) - new Date(a.lastUpdateAt)).slice(0, 3)
   const unread = state.notifications.filter((n) => !n.read).length

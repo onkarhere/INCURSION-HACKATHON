@@ -27,8 +27,6 @@ export const OFFICERS = {
   'General Administration': 'Meera Kulkarni',
 }
 
-export const PRIORITY = { High: 'danger', Medium: 'amber', Low: 'blue' }
-
 const IMG = {
   road: '/img/thumb-road.jpg',
   water: '/img/thumb-water.jpg',

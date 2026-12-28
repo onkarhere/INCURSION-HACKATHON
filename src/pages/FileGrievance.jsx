@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { CATEGORIES, OFFICERS } from '../data.js'
 import { useApp, fmtDate } from '../store.jsx'
-import { navigate } from '../App.jsx'
+import { navigate } from '../router.js'
 import { Btn, FieldError } from '../components/ui.jsx'
 import {
   ACCEPT_ATTR, FILE_HINT, LIMITS, useActionGuard, checkFiles, cleanInput, cleanLine,
@@ -26,6 +26,10 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
   const fallbackRef = useRef(null)
   const [err, setErr] = useState('')
   const [ready, setReady] = useState(false)
+
+  // Keep onClose fresh without restarting the camera when the parent renders.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -74,7 +78,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
     }
     start()
 
-    const onKey = (e) => e.key === 'Escape' && onClose()
+    const onKey = (e) => e.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
     return () => {
       cancelled = true
@@ -83,7 +87,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
       streamRef.current?.getTracks().forEach((t) => t.stop())
       streamRef.current = null
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 
@@ -94,7 +98,9 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(v.videoWidth * scale)
     canvas.height = Math.round(v.videoHeight * scale)
-    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height)
     onCapture(canvas.toDataURL('image/jpeg', 0.72), { w: canvas.width, h: canvas.height })
   }
 
@@ -180,30 +186,21 @@ export default function FileGrievance() {
   const [cameraOpen, setCameraOpen] = useState(false)
   const [submitted, setSubmitted] = useState(null)
   const [copied, setCopied] = useState(false)
+  const copyTimer = useRef(null)
   const [pending, run] = useActionGuard()
   const [error, setError] = useState('')
   const [fileError, setFileError] = useState('')
   const fileRef = useRef(null)
   const idRef = useRef(0)
 
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
+
   const cat = CATEGORIES.find((c) => c.id === categoryId)
   const hasPlace = address.trim().length >= 5 || !!coords
   const canNext =
     step === 0 ? !!categoryId && description.trim().length >= 10 : step === 1 ? hasPlace : true
 
-  const addEvidence = (f, preview) => {
-    const { size } = fileMeta(f)
-    const entry = {
-      id: 'ev-' + Date.now() + '-' + ++idRef.current,
-      name: cleanLine(f.name).slice(0, 80) || 'file',
-      size,
-      source: f.source || 'upload',
-      preview: preview || null,
-    }
-    setEvidence((prev) => [...prev.slice(0, 3), entry])
-  }
-
-  // Check type, size and count before a file is added to the list.
+  // Check type, size and count before files are added to the list.
   const onFiles = (fileList, source = 'upload') => {
     const list = Array.from(fileList || [])
     if (!list.length) return
@@ -214,21 +211,27 @@ export default function FileGrievance() {
     }
     const { accepted, errors } = checkFiles(list, slots)
     setFileError(errors.slice(0, 2).join(' '))
-    accepted.forEach((f) => {
-      const safeName = cleanLine(f.name).slice(0, 80) || 'file'
+    const added = accepted.map((f) => {
       const isImage = f.type.startsWith('image/')
-      addEvidence({ name: safeName, size: f.size, source }, null)
-      if (isImage && f.size < 2500000) {
-        const reader = new FileReader()
-        reader.onload = () => {
-          if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) return
-          setEvidence((prev) => {
-            const target = prev.find((e) => e.name === safeName && !e.preview) || prev[prev.length - 1]
-            return target ? prev.map((e) => (e.id === target.id ? { ...e, preview: reader.result } : e)) : prev
-          })
-        }
-        reader.readAsDataURL(f)
+      return {
+        id: 'ev-' + Date.now() + '-' + ++idRef.current,
+        name: cleanLine(f.name).slice(0, 80) || 'file',
+        size: fileMeta(f).size,
+        source,
+        preview: null,
+        file: isImage && f.size < 2500000 ? f : null,
       }
+    })
+    // Keep the file only for the short preview read; it is not shown or saved.
+    setEvidence((prev) => [...prev, ...added].slice(0, LIMITS.files).map(({ file, ...entry }) => entry))
+    added.forEach(({ id, file }) => {
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) return
+        setEvidence((prev) => prev.map((e) => (e.id === id ? { ...e, preview: reader.result } : e)))
+      }
+      reader.readAsDataURL(file)
     })
   }
 
@@ -359,9 +362,10 @@ export default function FileGrievance() {
               <span className="font-serif text-[28px] font-bold tracking-wide text-ink">{submitted}</span>
               <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(submitted)
+                  navigator.clipboard?.writeText(submitted).catch(() => {})
                   setCopied(true)
-                  setTimeout(() => setCopied(false), 1600)
+                  clearTimeout(copyTimer.current)
+                  copyTimer.current = setTimeout(() => setCopied(false), 1600)
                 }}
                 aria-label="Copy tracking ID"
                 className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-ink"
@@ -475,7 +479,7 @@ export default function FileGrievance() {
                 >
                   {c.image ? (
                     <>
-                      <img src={c.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                      <img src={c.image} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                       <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
                       <span className="relative mt-auto pb-2 text-[13px] text-white drop-shadow">{c.label}</span>
                     </>
