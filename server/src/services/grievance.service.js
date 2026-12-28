@@ -89,18 +89,32 @@ export async function grievanceDetails(id, db = pool) {
   )
   if (!result.rowCount) return null
   const row = result.rows[0]
-  const [assignments, events] = await Promise.all([
+  const [assignments, events, attempts] = await Promise.all([
     db.query(`SELECT a.id, a.department_id, d.name AS department, a.officer_id, o.display_name AS officer,
        a.assigned_by, a.assigned_at, a.ended_at, a.handoff_reason
        FROM assignments a JOIN departments d ON d.id = a.department_id JOIN officers o ON o.user_id = a.officer_id
        WHERE a.grievance_id = $1 ORDER BY a.assigned_at`, [id]),
     db.query(`SELECT event_type, metadata, created_at FROM audit_events WHERE grievance_id = $1 ORDER BY created_at, id`, [id]),
+    db.query(`SELECT ra.id,ra.attempt_number,ra.claim_text,ra.status,ra.submitted_at,ra.responded_at,
+       o.display_name AS officer,cv.outcome AS verification_outcome,cv.note AS verification_note,cv.rating AS verification_rating,
+       cv.responded_at AS verification_responded_at,d.reason_code AS dispute_reason_code,d.explanation AS dispute_explanation,
+       d.created_at AS dispute_created_at,d.followup_started_at,d.followup_deadline_at,d.followup_completed_at
+       FROM resolution_attempts ra JOIN officers o ON o.user_id=ra.officer_id
+       LEFT JOIN citizen_verifications cv ON cv.resolution_attempt_id=ra.id
+       LEFT JOIN disputes d ON d.resolution_attempt_id=ra.id
+       WHERE ra.grievance_id=$1 ORDER BY ra.attempt_number`, [id]),
   ])
   return { id: row.id, trackingId: row.tracking_id, category: row.category, title: row.title, description: row.description,
     location: { address: row.address, landmark: row.landmark, city: row.city, latitude: row.latitude, longitude: row.longitude },
     priority: row.priority, status: row.status, department: row.department, version: row.version, filedAt: row.created_at,
     updatedAt: row.updated_at, sla: { startedAt: row.sla_started_at, deadlineAt: row.sla_deadline_at, stoppedAt: row.sla_stopped_at },
-    assignments: assignments.rows, timeline: events.rows.map((event) => ({ type: event.event_type, createdAt: event.created_at,
+    assignments: assignments.rows, resolutionAttempts: attempts.rows.map((attempt) => ({ id:attempt.id,attemptNumber:attempt.attempt_number,
+      officer:attempt.officer,claimText:attempt.claim_text,status:attempt.status,submittedAt:attempt.submitted_at,respondedAt:attempt.responded_at,
+      verification:attempt.verification_outcome?{outcome:attempt.verification_outcome,note:attempt.verification_note,rating:attempt.verification_rating,
+        respondedAt:attempt.verification_responded_at}:null,
+      dispute:attempt.dispute_reason_code?{reasonCode:attempt.dispute_reason_code,explanation:attempt.dispute_explanation,createdAt:attempt.dispute_created_at,
+        followupStartedAt:attempt.followup_started_at,followupDeadlineAt:attempt.followup_deadline_at,followupCompletedAt:attempt.followup_completed_at}:null })),
+    timeline: events.rows.map((event) => ({ type: event.event_type, createdAt: event.created_at,
       publicTitle: event.metadata.publicTitle ?? null, publicNote: event.metadata.publicNote ?? null })) }
 }
 

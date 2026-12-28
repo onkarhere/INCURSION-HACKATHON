@@ -9,6 +9,7 @@ const { signAccessToken } = await import('../auth/tokens.js')
 const { createGrievanceRouter, createAssignmentRouter } = await import('../routes/grievance.routes.js')
 const { createPublicGrievanceRouter } = await import('../routes/public-grievance.routes.js')
 const { createOfficerRouter } = await import('../routes/officer.routes.js')
+const { createCitizenResponseRouter } = await import('../routes/citizen-response.routes.js')
 const { errorHandler } = await import('../middleware/errorHandler.js')
 const { notFound } = await import('../middleware/notFound.js')
 const { Pool } = pg
@@ -41,7 +42,7 @@ try {
     const sid=randomUUID(); await db.query("INSERT INTO auth_sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",[sid,id,randomBytes(32).toString('hex')]); sessions[role+(id===otherCitizen||id===otherOfficer?'2':'')]=signAccessToken({userId:id,role,sessionId:sid})
   }
   const app=express(); app.use(express.json()); app.use((req,_res,next)=>{req.requestId=randomUUID();next()})
-  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
+  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/grievances',createCitizenResponseRouter(db)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
   server=app.listen(0,'127.0.0.1'); await new Promise((resolve)=>server.once('listening',resolve)); const base=`http://127.0.0.1:${server.address().port}`
   const payload={category:'roads',title:'Pothole outside my home',description:'Large pothole creates a hazard for road users.',location:{address:'Example Road, near park',city:'Pune'}}
   const filed=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:payload})
@@ -106,6 +107,8 @@ try {
   assert(invalidEvidence.response.status===400 && actionCount.rows[0].n===1 && stableVersion.rows[0].version===4,'invalid evidence reference rolls back action and version changes')
   const attempt=await request(base,`/api/officer/grievances/${record.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER2,body:{claimText:'Pothole was filled and the surface inspected.',expectedVersion:4}})
   assert(attempt.response.status===201 && attempt.payload.data.attemptNumber===1 && attempt.payload.data.grievanceStatus==='AWAITING_CITIZEN_VERIFICATION','officer submits a resolution attempt for citizen verification')
+  const citizenAttemptView=await request(base,`/api/grievances/${record.id}`,{token:sessions.CITIZEN})
+  assert(citizenAttemptView.payload.data.resolutionAttempts[0].id===attempt.payload.data.id && citizenAttemptView.payload.data.resolutionAttempts[0].status==='SUBMITTED','citizen can inspect the exact pending resolution attempt')
   const afterAttempt=(await db.query('SELECT * FROM grievances WHERE id=$1',[record.id])).rows[0]
   assert(afterAttempt.sla_stopped_at && afterAttempt.sla_stopped_at.getTime()===new Date(attempt.payload.data.submittedAt).getTime(),'first attempt stops department SLA at authoritative submission time')
   assert((await request(base,`/api/officer/grievances/${record.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER2,body:{claimText:'Duplicate pending attempt.',expectedVersion:5}})).response.status===409,'pending citizen verification blocks duplicate attempts')
@@ -132,9 +135,54 @@ try {
   const afterSubsequent=(await db.query('SELECT sla_stopped_at FROM grievances WHERE id=$1',[record.id])).rows[0]
   assert(subsequent.response.status===201 && subsequent.payload.data.attemptNumber===2 && histories.rows[0].status==='DISPUTED' && histories.rows[1].status==='SUBMITTED','subsequent attempt preserves disputed attempt history')
   assert(afterSubsequent.sla_stopped_at.getTime()===afterAttempt.sla_stopped_at.getTime(),'subsequent attempt does not restart original SLA')
-  const race=await Promise.all([1,2].map(()=>request(base,`/api/officer/grievances/${secondRecord.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER,
+  const invalidRating=await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{rating:6,expectedVersion:subsequent.payload.data.version}})
+  assert(invalidRating.response.status===400,'invalid verification rating is rejected')
+  const invalidComment=await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{comment:'x'.repeat(1001),expectedVersion:subsequent.payload.data.version}})
+  assert(invalidComment.response.status===400,'overlong verification comment is rejected')
+  const accepted=await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',token:sessions.CITIZEN,
+    body:{rating:5,comment:'The durable repair is complete.',expectedVersion:subsequent.payload.data.version}})
+  assert(accepted.response.status===200 && accepted.payload.data.status==='VERIFIED_RESOLVED' && accepted.payload.data.resolutionAttempt.attemptNumber===2,'citizen accepts the current submitted resolution')
+  const preserved=await request(base,`/api/grievances/${record.id}`,{token:sessions.CITIZEN})
+  assert(preserved.payload.data.resolutionAttempts.length===2 && preserved.payload.data.resolutionAttempts[0].dispute.reasonCode==='NOT_FIXED'
+    && preserved.payload.data.resolutionAttempts[1].verification.outcome==='ACCEPT','citizen history preserves previous dispute and later acceptance')
+  assert((await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:accepted.payload.data.version}})).response.status===409,'duplicate verification is rejected')
+  assert((await request(base,`/api/grievances/${record.id}/disputes`,{method:'POST',token:sessions.CITIZEN,body:{reasonCode:'WORK_NOT_DONE',expectedVersion:accepted.payload.data.version}})).response.status===409,'verified attempt cannot later be disputed')
+  assert((await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',token:sessions.CITIZEN2,body:{expectedVersion:accepted.payload.data.version}})).response.status===404,'another citizen cannot verify the grievance')
+  assert((await request(base,`/api/grievances/${record.id}/disputes`,{method:'POST',token:sessions.OFFICER2,body:{reasonCode:'WORK_NOT_DONE',expectedVersion:accepted.payload.data.version}})).response.status===403,'officer cannot respond as the citizen')
+  assert((await request(base,`/api/grievances/${record.id}/verification`,{method:'POST',body:{expectedVersion:accepted.payload.data.version}})).response.status===401,'unauthenticated verification is rejected')
+  const responseAudit=await db.query("SELECT count(*)::int n FROM audit_events WHERE grievance_id=$1 AND event_type='CITIZEN_ACCEPTED'",[record.id])
+  assert(responseAudit.rows[0].n===1,'acceptance creates its audit event')
+  assert((await request(base,`/api/grievances/${thirdRecord.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:1}})).response.status===409,'grievance without a pending attempt cannot be verified')
+  const resolutionRace=await Promise.all([1,2].map(()=>request(base,`/api/officer/grievances/${secondRecord.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER,
     body:{claimText:'The water supply is restored and checked.',expectedVersion:2}})))
-  assert(race.filter((r)=>r.response.status===201).length===1 && race.filter((r)=>r.response.status===409).length===1,'concurrent resolution submissions produce one attempt and one conflict')
+  assert(resolutionRace.filter((r)=>r.response.status===201).length===1 && resolutionRace.filter((r)=>r.response.status===409).length===1,'concurrent resolution submissions produce one attempt and one conflict')
+  const noResponse=await db.query(`SELECT g.status,ra.status AS attempt_status,count(cv.id)::int AS responses FROM grievances g
+    JOIN resolution_attempts ra ON ra.grievance_id=g.id LEFT JOIN citizen_verifications cv ON cv.grievance_id=g.id
+    WHERE g.id=$1 GROUP BY g.status,ra.status`,[secondRecord.id])
+  assert(noResponse.rows[0].status==='AWAITING_CITIZEN_VERIFICATION' && noResponse.rows[0].attempt_status==='SUBMITTED' && noResponse.rows[0].responses===0,'silence leaves the attempt pending without a verification')
+  const badReason=await request(base,`/api/grievances/${secondRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN,body:{reasonCode:'OTHER',expectedVersion:3}})
+  assert(badReason.response.status===400,'unsupported dispute reason is rejected')
+  const badExplanation=await request(base,`/api/grievances/${secondRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN,
+    body:{reasonCode:'WORK_NOT_DONE',explanation:'x'.repeat(1001),expectedVersion:3}})
+  assert(badExplanation.response.status===400,'overlong dispute explanation is rejected')
+  assert((await request(base,`/api/grievances/${secondRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN2,body:{reasonCode:'WORK_NOT_DONE',expectedVersion:3}})).response.status===404,'another citizen cannot dispute the grievance')
+  const disputedResponse=await request(base,`/api/grievances/${secondRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN,
+    body:{reasonCode:'PARTIALLY_FIXED',expectedVersion:3}})
+  assert(disputedResponse.response.status===200 && disputedResponse.payload.data.status==='DISPUTED' && disputedResponse.payload.data.dispute.explanation===null,'citizen disputes with an optional explanation')
+  assert((await request(base,`/api/grievances/${secondRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN,body:{reasonCode:'PROBLEM_RETURNED',expectedVersion:4}})).response.status===409,'duplicate dispute is rejected')
+  assert((await request(base,`/api/grievances/${secondRecord.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:4}})).response.status===409,'disputed attempt cannot later be accepted')
+  const disputeAudit=await db.query("SELECT count(*)::int n FROM audit_events WHERE grievance_id=$1 AND event_type='CITIZEN_DISPUTED'",[secondRecord.id])
+  assert(disputeAudit.rows[0].n===1,'dispute creates its audit event')
+  const thirdAssignment=await request(base,`/api/assignments/${thirdRecord.id}/assign`,{method:'POST',token:sessions.ASSIGNER,body:{officerId:officer,departmentId:dept,expectedVersion:1}})
+  const thirdAttempt=await request(base,`/api/officer/grievances/${thirdRecord.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER,
+    body:{claimText:'The reported issue has been inspected and repaired.',expectedVersion:thirdAssignment.payload.data.version}})
+  const competing=await Promise.all([
+    request(base,`/api/grievances/${thirdRecord.id}/verification`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:thirdAttempt.payload.data.version,rating:4}}),
+    request(base,`/api/grievances/${thirdRecord.id}/disputes`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:thirdAttempt.payload.data.version,reasonCode:'WORK_NOT_DONE'}}),
+  ])
+  assert(competing.filter((r)=>r.response.status===200).length===1 && competing.filter((r)=>r.response.status===409).length===1,'concurrent accept and dispute requests allow exactly one response')
+  const responseCount=await db.query('SELECT count(*)::int n FROM citizen_verifications WHERE grievance_id=$1',[thirdRecord.id])
+  assert(responseCount.rows[0].n===1,'concurrent response race persists exactly one verification')
   console.info(`[grievance:test] Passed ${checks} API assertions in an isolated schema.`)
 } catch(error) { console.error(`[grievance:test] Failed: ${error.message}`); process.exitCode=1 }
 finally { if(server) await new Promise(resolve=>server.close(resolve)); if(db) await db.end(); if(created){await adminClient.query(`DROP SCHEMA "${schema}" CASCADE`);console.info('[grievance:test] Isolated schema removed.')} adminClient.release(); await admin.end() }

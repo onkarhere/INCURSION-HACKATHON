@@ -10,6 +10,7 @@ import healthRoutes from './routes/health.routes.js'
 import { createGrievanceRouter, createAssignmentRouter } from './routes/grievance.routes.js'
 import { createPublicGrievanceRouter } from './routes/public-grievance.routes.js'
 import { createOfficerRouter } from './routes/officer.routes.js'
+import { createCitizenResponseRouter } from './routes/citizen-response.routes.js'
 
 const app = express()
 
@@ -30,6 +31,7 @@ app.use(express.json({ limit: '1mb' }))
 
 app.use('/api/auth', createAuthRouter())
 app.use('/api/grievances', createGrievanceRouter())
+app.use('/api/grievances', createCitizenResponseRouter())
 app.use('/api/assignments', createAssignmentRouter())
 app.use('/api/public/grievances', createPublicGrievanceRouter())
 app.use('/api/officer', createOfficerRouter())
