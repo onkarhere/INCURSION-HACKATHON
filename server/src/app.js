@@ -9,6 +9,7 @@ import { createAuthRouter } from './routes/auth.routes.js'
 import healthRoutes from './routes/health.routes.js'
 import { createGrievanceRouter, createAssignmentRouter } from './routes/grievance.routes.js'
 import { createPublicGrievanceRouter } from './routes/public-grievance.routes.js'
+import { createOfficerRouter } from './routes/officer.routes.js'
 
 const app = express()
 
@@ -31,6 +32,7 @@ app.use('/api/auth', createAuthRouter())
 app.use('/api/grievances', createGrievanceRouter())
 app.use('/api/assignments', createAssignmentRouter())
 app.use('/api/public/grievances', createPublicGrievanceRouter())
+app.use('/api/officer', createOfficerRouter())
 app.use('/api/health', healthRoutes)
 app.use(notFound)
 app.use(errorHandler)
