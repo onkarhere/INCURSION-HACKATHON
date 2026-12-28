@@ -11,6 +11,7 @@ import { createGrievanceRouter, createAssignmentRouter } from './routes/grievanc
 import { createPublicGrievanceRouter } from './routes/public-grievance.routes.js'
 import { createOfficerRouter } from './routes/officer.routes.js'
 import { createCitizenResponseRouter } from './routes/citizen-response.routes.js'
+import { createEvidenceRouter,createEvidenceRetrievalRouter } from './routes/evidence.routes.js'
 
 const app = express()
 
@@ -35,6 +36,8 @@ app.use('/api/grievances', createCitizenResponseRouter())
 app.use('/api/assignments', createAssignmentRouter())
 app.use('/api/public/grievances', createPublicGrievanceRouter())
 app.use('/api/officer', createOfficerRouter())
+app.use('/api', createEvidenceRouter())
+app.use('/api/evidence', createEvidenceRetrievalRouter())
 app.use('/api/health', healthRoutes)
 app.use(notFound)
 app.use(errorHandler)

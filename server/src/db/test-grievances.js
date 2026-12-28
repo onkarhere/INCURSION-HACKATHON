@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { mkdtemp,readdir,rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 process.env.JWT_SECRET ||= randomBytes(48).toString('base64url')
 process.env.REFRESH_TOKEN_PEPPER ||= randomBytes(48).toString('base64url')
 const { env } = await import('../config/env.js')
@@ -10,6 +13,8 @@ const { createGrievanceRouter, createAssignmentRouter } = await import('../route
 const { createPublicGrievanceRouter } = await import('../routes/public-grievance.routes.js')
 const { createOfficerRouter } = await import('../routes/officer.routes.js')
 const { createCitizenResponseRouter } = await import('../routes/citizen-response.routes.js')
+const { createEvidenceRouter,createEvidenceRetrievalRouter } = await import('../routes/evidence.routes.js')
+const { evidencePath } = await import('../services/evidence.storage.js')
 const { errorHandler } = await import('../middleware/errorHandler.js')
 const { notFound } = await import('../middleware/notFound.js')
 const { Pool } = pg
@@ -17,6 +22,7 @@ const schema = `loop_api_test_${randomUUID().replaceAll('-','')}`
 const admin = new Pool(env.database)
 const adminClient = await admin.connect()
 let db, server, created = false, checks = 0
+let storageDirectory
 const assert = (ok, label) => { checks += 1; if (!ok) throw new Error(`Assertion failed: ${label}`) }
 async function request(base,path,{method='GET',token,body}={}) {
   const headers = {}; if(token) headers.authorization=`Bearer ${token}`
@@ -24,31 +30,69 @@ async function request(base,path,{method='GET',token,body}={}) {
   const response=await fetch(`${base}${path}`,{method,headers,body:body===undefined?undefined:JSON.stringify(body)})
   return {response,payload:await response.json()}
 }
+async function multipartRequest(base,path,{token,files=[],fields={}}={}) {
+  const form=new FormData()
+  for(const file of files) form.append('files',new Blob([file.buffer],{type:file.type}),file.name)
+  for(const [key,value] of Object.entries(fields)) form.append(key,value)
+  const headers={}; if(token) headers.authorization=`Bearer ${token}`
+  const response=await fetch(`${base}${path}`,{method:'POST',headers,body:form})
+  return {response,payload:await response.json()}
+}
+async function rawRequest(base,path,{token}={}) {
+  const headers={}; if(token) headers.authorization=`Bearer ${token}`
+  const response=await fetch(`${base}${path}`,{headers})
+  return {response,buffer:Buffer.from(await response.arrayBuffer())}
+}
 try {
   console.warn(`[grievance:test] Isolated schema ${schema}; only this generated schema will be dropped.`)
   await adminClient.query(`CREATE SCHEMA "${schema}"`); created=true
   await adminClient.query(`SET search_path TO "${schema}", public`)
   await runMigrations(adminClient)
   db = new Pool({...env.database,options:`-c search_path=${schema},public`})
-  const citizen=randomUUID(), otherCitizen=randomUUID(), assigner=randomUUID(), officer=randomUUID(), otherOfficer=randomUUID()
+  storageDirectory=await mkdtemp(join(tmpdir(),'loop-evidence-test-'))
+  const citizen=randomUUID(), otherCitizen=randomUUID(), assigner=randomUUID(), officer=randomUUID(), otherOfficer=randomUUID(), oversight=randomUUID()
   const dept=randomUUID(), otherDept=randomUUID(), roads=randomUUID(), water=randomUUID()
-  for (const [id,role,email] of [[citizen,'CITIZEN','citizen'],[otherCitizen,'CITIZEN','other'],[assigner,'ASSIGNER','assigner'],[officer,'OFFICER','officer'],[otherOfficer,'OFFICER','other-officer']])
+  for (const [id,role,email] of [[citizen,'CITIZEN','citizen'],[otherCitizen,'CITIZEN','other'],[assigner,'ASSIGNER','assigner'],[officer,'OFFICER','officer'],[otherOfficer,'OFFICER','other-officer'],[oversight,'OVERSIGHT','oversight']])
     await db.query('INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,$4)',[id,`${email}-${id}@test.local`,'fixture-hash',role])
   await db.query('INSERT INTO citizens(user_id,full_name) VALUES($1,$2),($3,$4)',[citizen,'Synthetic Citizen',otherCitizen,'Other Citizen'])
   await db.query('INSERT INTO departments(id,code,name) VALUES($1,$2,$3),($4,$5,$6)',[dept,'API1','Roads Dept',otherDept,'API2','Water Dept'])
   await db.query('INSERT INTO officers(user_id,department_id,display_name) VALUES($1,$2,$3),($4,$5,$6)',[officer,dept,'Officer One',otherOfficer,otherDept,'Officer Two'])
   await db.query("INSERT INTO sla_rules(id,name,category,department_id,resolution_hours,followup_hours) VALUES($1,'API roads','roads',$2,48,48),($3,'API water','water',$4,72,48)",[roads,dept,water,otherDept])
-  const sessions={}; for(const [id,role] of [[citizen,'CITIZEN'],[otherCitizen,'CITIZEN'],[assigner,'ASSIGNER'],[officer,'OFFICER'],[otherOfficer,'OFFICER']]) {
+  const sessions={}; for(const [id,role] of [[citizen,'CITIZEN'],[otherCitizen,'CITIZEN'],[assigner,'ASSIGNER'],[officer,'OFFICER'],[otherOfficer,'OFFICER'],[oversight,'OVERSIGHT']]) {
     const sid=randomUUID(); await db.query("INSERT INTO auth_sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",[sid,id,randomBytes(32).toString('hex')]); sessions[role+(id===otherCitizen||id===otherOfficer?'2':'')]=signAccessToken({userId:id,role,sessionId:sid})
   }
   const app=express(); app.use(express.json()); app.use((req,_res,next)=>{req.requestId=randomUUID();next()})
-  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/grievances',createCitizenResponseRouter(db)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
+  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/grievances',createCitizenResponseRouter(db)); app.use('/api',createEvidenceRouter(db,storageDirectory)); app.use('/api/evidence',createEvidenceRetrievalRouter(db,storageDirectory)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
   server=app.listen(0,'127.0.0.1'); await new Promise((resolve)=>server.once('listening',resolve)); const base=`http://127.0.0.1:${server.address().port}`
   const payload={category:'roads',title:'Pothole outside my home',description:'Large pothole creates a hazard for road users.',location:{address:'Example Road, near park',city:'Pune'}}
   const filed=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:payload})
   assert(filed.response.status===201 && filed.payload.data.status==='FILED','citizen filing persists a FILED grievance')
   const record=(await db.query('SELECT * FROM grievances WHERE tracking_id=$1',[filed.payload.data.trackingId])).rows[0]
   assert(record.sla_rule_id===roads && record.target_department_id===dept && record.sla_started_at===null,'filing records category route and leaves SLA clock stopped')
+  const jpg={name:'citizen-photo.jpg',type:'image/jpeg',buffer:Buffer.from([0xff,0xd8,0xff,0xe0,0x00])}
+  const pdf={name:'citizen-report.pdf',type:'application/pdf',buffer:Buffer.from('%PDF-1.7\nsynthetic evidence')}
+  const uploaded=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[jpg,pdf]})
+  assert(uploaded.response.status===201 && uploaded.payload.data.items.length===2 && !JSON.stringify(uploaded.payload).includes('storageKey'),'citizen image and PDF upload returns safe metadata')
+  const citizenEvidenceId=uploaded.payload.data.items[0].id
+  const downloaded=await rawRequest(base,`/api/evidence/${citizenEvidenceId}`,{token:sessions.CITIZEN})
+  assert(downloaded.response.status===200 && downloaded.response.headers.get('content-type')==='image/jpeg' && downloaded.response.headers.get('content-disposition').includes('attachment')
+    && downloaded.buffer.equals(jpg.buffer),'owner retrieves the original evidence bytes with safe download headers')
+  assert((await request(base,`/api/evidence/${citizenEvidenceId}`,{token:sessions.CITIZEN2})).response.status===404,'another citizen cannot retrieve private evidence')
+  assert((await request(base,`/api/evidence/${citizenEvidenceId}`)).response.status===401,'unauthenticated evidence retrieval is rejected')
+  const mismatch=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[{name:'mismatch.jpg',type:'image/jpeg',buffer:Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])}]})
+  assert(mismatch.response.status===400,'mismatched extension, MIME and signature are rejected')
+  const unsupported=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[{name:'clip.mp4',type:'video/mp4',buffer:Buffer.from('not allowed')}]})
+  assert(unsupported.response.status===400,'video and unsupported MIME types are rejected')
+  const tooMany=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:Array.from({length:5},(_,i)=>({...jpg,name:`extra-${i}.jpg`}))})
+  assert(tooMany.response.status===400,'more than four files in a request are rejected')
+  const oversized=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[{...jpg,name:'large.jpg',buffer:Buffer.concat([jpg.buffer,Buffer.alloc(10*1024*1024)])}]})
+  assert(oversized.response.status===413,'files above 10 MB are rejected')
+  assert((await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN2,files:[jpg]})).response.status===404,'non-owner cannot upload evidence')
+  const invalidPathRejected=(()=>{try{evidencePath(storageDirectory,'../../outside.jpg');return false}catch{return true}})()
+  assert(invalidPathRejected,'storage key path traversal is rejected')
+  const fourFiles=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,
+    files:Array.from({length:4},(_,i)=>({...jpg,name:`citizen-${i}.jpg`}))})
+  assert(fourFiles.response.status===201 && fourFiles.payload.data.items.length===4,'four-file upload request succeeds')
   const bad=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:{...payload,location:{}}})
   assert(bad.response.status===400,'invalid filing location is rejected')
   assert((await request(base,'/api/grievances',{method:'POST',token:sessions.OFFICER,body:payload})).response.status===403,'officer cannot file as citizen')
@@ -70,6 +114,7 @@ try {
   assert(ineligible.response.status===400,'officer from another department is rejected')
   const wrong=await request(base,assignPath,{method:'POST',token:sessions.ASSIGNER,body:{officerId:otherOfficer,departmentId:otherDept,expectedVersion:2,handoffReason:'Reroute'}})
   assert(wrong.response.status===200,'assigner may transfer to another valid department officer')
+  assert((await multipartRequest(base,`/api/officer/grievances/${record.id}/evidence`,{token:sessions.OFFICER,files:[jpg]})).response.status===404,'transferred-away officer cannot upload evidence')
   const transferred=(await db.query('SELECT * FROM grievances WHERE id=$1',[record.id])).rows[0]
   assert(transferred.sla_started_at.getTime()===after.sla_started_at.getTime() && transferred.sla_deadline_at.getTime()===after.sla_deadline_at.getTime(),'transfer leaves original SLA timestamps unchanged')
   const conflict=await request(base,assignPath,{method:'POST',token:sessions.ASSIGNER,body:{officerId:officer,departmentId:dept,expectedVersion:2,handoffReason:'stale'}})
@@ -79,6 +124,16 @@ try {
   const concurrent=await Promise.all([officer,officer].map((selected)=>request(base,`/api/assignments/${secondRecord.id}/assign`,{method:'POST',token:sessions.ASSIGNER,
     body:{officerId:selected,departmentId:dept,expectedVersion:1}})))
   assert(concurrent.filter((r)=>r.response.status===200).length===1 && concurrent.filter((r)=>r.response.status===409).length===1,'simultaneous assignments serialize and only one wins')
+  const storageBeforeFailure=await readdir(storageDirectory)
+  await db.query(`CREATE FUNCTION reject_test_evidence_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.original_filename='db-fail.png' THEN RAISE EXCEPTION 'test evidence insert failure'; END IF; RETURN NEW; END $$`)
+  await db.query('CREATE TRIGGER reject_test_evidence_row BEFORE INSERT ON evidence FOR EACH ROW EXECUTE FUNCTION reject_test_evidence_row()')
+  const partialFailure=await multipartRequest(base,`/api/officer/grievances/${secondRecord.id}/evidence`,{token:sessions.OFFICER,
+    files:[jpg,{name:'db-fail.png',type:'image/png',buffer:Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])}]})
+  const storageAfterFailure=await readdir(storageDirectory)
+  const partialRows=await db.query('SELECT count(*)::int n FROM evidence WHERE grievance_id=$1',[secondRecord.id])
+  assert(partialFailure.response.status===500 && partialRows.rows[0].n===0 && storageBeforeFailure.length===storageAfterFailure.length,
+    'database failure in a multi-file upload rolls back rows and removes all written files')
+  await db.query('DROP TRIGGER reject_test_evidence_row ON evidence'); await db.query('DROP FUNCTION reject_test_evidence_row()')
   await db.query(`CREATE FUNCTION reject_test_assignment_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type='ASSIGNED' THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$`)
   await db.query('CREATE TRIGGER reject_test_assignment_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_test_assignment_audit()')
   const thirdFiled=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:payload})
@@ -88,7 +143,7 @@ try {
   assert(rollback.response.status===500 && rolledBack.status==='FILED' && rolledBack.current_assignment_id===null,'assignment transaction rolls back when audit persistence fails')
   await db.query('DROP TRIGGER reject_test_assignment_audit ON audit_events'); await db.query('DROP FUNCTION reject_test_assignment_audit()')
   const audit=await db.query('SELECT count(*)::int n FROM audit_events WHERE grievance_id=$1',[record.id])
-  assert(audit.rows[0].n===3,'filing and assignment changes are audited')
+  assert(audit.rows[0].n===9,'filing, assignment, transfer and evidence changes are audited')
   const oldQueue=await request(base,'/api/officer/grievances',{token:sessions.OFFICER})
   const currentQueue=await request(base,'/api/officer/grievances',{token:sessions.OFFICER2})
   assert(!oldQueue.payload.data.items.some((item)=>item.id===record.id) && currentQueue.payload.data.items.some((item)=>item.id===record.id),'officer queue includes current assignments only')
@@ -98,6 +153,15 @@ try {
   assert((await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.ASSIGNER,body:{actionType:'INSPECTION',note:'Checked the site.',expectedVersion:3}})).response.status===403,'assigner cannot use officer workspace mutations')
   const action=await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.OFFICER2,body:{actionType:'INSPECTION',note:'Inspected the reported pothole.',expectedVersion:3}})
   assert(action.response.status===201 && action.payload.data.version===4,'officer action is recorded and advances the grievance version')
+  const officerUpload=await multipartRequest(base,`/api/officer/grievances/${record.id}/evidence`,{token:sessions.OFFICER2,
+    files:[{...pdf,name:'officer-report.pdf'}],fields:{officerActionId:action.payload.data.id}})
+  assert(officerUpload.response.status===201 && officerUpload.payload.data.items[0].officerActionId===action.payload.data.id,'current officer uploads PDF associated with the current action')
+  const officerEvidenceId=officerUpload.payload.data.items[0].id
+  assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER2})).response.status===200,'current officer can retrieve associated evidence')
+  assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER})).response.status===404,'former officer cannot retrieve evidence after transfer')
+  assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.ASSIGNER})).response.status===200,'assigner can retrieve evidence for an open case')
+  const oversightEvidence=await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OVERSIGHT})
+  assert(oversightEvidence.response.status===200,`oversight can retrieve authorised evidence (${oversightEvidence.response.status})`)
   const invalidAction=await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.OFFICER2,body:{actionType:'',note:'x',expectedVersion:4}})
   assert(invalidAction.response.status===400,'invalid action payload is rejected')
   const invalidEvidence=await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.OFFICER2,
@@ -105,6 +169,11 @@ try {
   const actionCount=await db.query('SELECT count(*)::int n FROM officer_actions WHERE grievance_id=$1',[record.id])
   const stableVersion=await db.query('SELECT version FROM grievances WHERE id=$1',[record.id])
   assert(invalidEvidence.response.status===400 && actionCount.rows[0].n===1 && stableVersion.rows[0].version===4,'invalid evidence reference rolls back action and version changes')
+  const lastThree=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,
+    files:Array.from({length:3},(_,i)=>({...jpg,name:`last-${i}.jpg`}))})
+  assert(lastThree.response.status===201,'grievance accepts evidence up to its ten-file limit')
+  const overTotal=await multipartRequest(base,`/api/grievances/${record.id}/evidence`,{token:sessions.CITIZEN,files:[jpg]})
+  assert(overTotal.response.status===409 && overTotal.payload.error.code==='EVIDENCE_LIMIT_REACHED','eleventh grievance evidence file is rejected')
   const attempt=await request(base,`/api/officer/grievances/${record.id}/resolution-attempts`,{method:'POST',token:sessions.OFFICER2,body:{claimText:'Pothole was filled and the surface inspected.',expectedVersion:4}})
   assert(attempt.response.status===201 && attempt.payload.data.attemptNumber===1 && attempt.payload.data.grievanceStatus==='AWAITING_CITIZEN_VERIFICATION','officer submits a resolution attempt for citizen verification')
   const citizenAttemptView=await request(base,`/api/grievances/${record.id}`,{token:sessions.CITIZEN})
@@ -185,4 +254,4 @@ try {
   assert(responseCount.rows[0].n===1,'concurrent response race persists exactly one verification')
   console.info(`[grievance:test] Passed ${checks} API assertions in an isolated schema.`)
 } catch(error) { console.error(`[grievance:test] Failed: ${error.message}`); process.exitCode=1 }
-finally { if(server) await new Promise(resolve=>server.close(resolve)); if(db) await db.end(); if(created){await adminClient.query(`DROP SCHEMA "${schema}" CASCADE`);console.info('[grievance:test] Isolated schema removed.')} adminClient.release(); await admin.end() }
+finally { if(server) await new Promise(resolve=>server.close(resolve)); if(db) await db.end(); if(storageDirectory) await rm(storageDirectory,{recursive:true,force:true}); if(created){await adminClient.query(`DROP SCHEMA "${schema}" CASCADE`);console.info('[grievance:test] Isolated schema removed.')} adminClient.release(); await admin.end() }

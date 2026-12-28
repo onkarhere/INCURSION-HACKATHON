@@ -1,4 +1,6 @@
 import dotenv from 'dotenv'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) })
@@ -34,10 +36,18 @@ try {
   throw new Error('FRONTEND_ORIGIN must be a valid absolute URL.')
 }
 
+const projectRoot=resolve(fileURLToPath(new URL('../../../',import.meta.url)))
+const evidenceStorageDirectory=resolve(process.env.EVIDENCE_STORAGE_DIR?.trim()||join(tmpdir(),'close-the-loop-evidence'))
+const storageRelative=relative(projectRoot,evidenceStorageDirectory)
+if(storageRelative===''||(!isAbsolute(storageRelative)&&storageRelative!=='..'&&!storageRelative.startsWith(`..${sep}`))) {
+  throw new Error('EVIDENCE_STORAGE_DIR must be outside the project directory.')
+}
+
 export const env = Object.freeze({
   nodeEnv,
   port,
   frontendOrigin,
+  evidenceStorageDirectory,
   database: Object.freeze({
     host: process.env.PGHOST,
     port: pgPort,
