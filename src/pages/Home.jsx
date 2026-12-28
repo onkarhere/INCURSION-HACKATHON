@@ -1,4 +1,4 @@
-import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, Sun, Moon } from 'lucide-react'
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Bell, Sun, Moon } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { CountUp, StatusStamp, SectionLabel, Logo, useMediaQuery } from '../components/ui.jsx'
@@ -168,7 +168,7 @@ export default function Home({ onLogin }) {
   if (!isDesktop) {
     return (
       <div className="relative overflow-hidden pb-6">
-        <div className="absolute right-[-30px] top-[96px] h-[300px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
+        <div className="absolute right-[-30px] top-0 h-[400px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
           <img src="/img/hero-building.jpg" alt="" fetchpriority="high" decoding="async" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
         </div>
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg dark:from-[#1b1411]/95 dark:via-[#1b1411]/55 dark:to-bg" />
@@ -192,7 +192,7 @@ export default function Home({ onLogin }) {
 
         <div className="relative px-5 pt-8">
           <h1 className="max-w-[290px] font-serif text-[34px] font-semibold leading-[1.08] tracking-tight text-ink">
-            A grievance isn’t closed until the citizen says it is.
+            A grievance isn’t closed until the <em className="italic text-clay" style={{ fontVariationSettings: '"SOFT" 100, "WONK" 1' }}>citizen</em> says it is.
           </h1>
           <p className="mt-4 max-w-[250px] text-[14px] leading-relaxed text-muted">Track every step. Verify every resolution. Restore public trust.</p>
           <div className="mt-6 flex flex-col items-start gap-3">
@@ -251,7 +251,7 @@ export default function Home({ onLogin }) {
             <div className="relative mx-auto max-w-[1280px] px-6 pb-32 pt-10 lg:px-8 lg:pb-36 lg:pt-16">
               <div className="max-w-[980px]">
                 <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-4 py-2 text-[13px] font-medium text-ink backdrop-blur">
-                  <Sparkles className="h-4 w-4 text-clay" /> Civic Governance. Reimagined.
+                  Civic Governance. Reimagined.
                 </span>
                 <h1 className="mt-6 font-serif text-[44px] font-semibold leading-[1.06] tracking-[-0.02em] text-ink lg:mt-7 lg:text-[62px] xl:text-[66px]">
                   A grievance isn’t closed
