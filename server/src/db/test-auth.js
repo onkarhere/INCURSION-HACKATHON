@@ -99,15 +99,16 @@ try {
   await testPool.query('INSERT INTO departments (id, code, name) VALUES ($1, $2, $3), ($4, $5, $6)', [dept1, 'AUT1', 'Auth Department One', dept2, 'AUT2', 'Auth Department Two'])
   await testPool.query('INSERT INTO officers (user_id, department_id, display_name) VALUES ($1, $2, $3), ($4, $5, $6)', [officerId, dept1, 'Test Officer', otherOfficerId, dept2, 'Other Test Officer'])
   const slaRuleId = randomUUID()
-  await testPool.query("INSERT INTO sla_rules (id, name, category, resolution_hours, followup_hours) VALUES ($1, 'Auth test rule', 'roads', 168, 48)", [slaRuleId])
+  const otherSlaRuleId = randomUUID()
+  await testPool.query("INSERT INTO sla_rules (id, name, category, department_id, resolution_hours, followup_hours) VALUES ($1, 'Auth test roads rule', 'roads', $2, 168, 48), ($3, 'Auth test electricity rule', 'electricity', $4, 48, 48)", [slaRuleId, dept1, otherSlaRuleId, dept2])
 
-  const assigned = async (ownerId, currentOfficerId, departmentId, trackingId) => {
+  const assigned = async (ownerId, currentOfficerId, departmentId, ruleId, category, duration, trackingId) => {
     const grievanceId = randomUUID()
     const assignmentId = randomUUID()
     await testPool.query(
-      `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description)
-       VALUES ($1, $2, $3, 'roads', 'Auth test grievance', 'Synthetic grievance for authorization tests.')`,
-      [grievanceId, trackingId, ownerId],
+      `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description, sla_rule_id, target_department_id)
+       VALUES ($1, $2, $3, $4, 'Auth test grievance', 'Synthetic grievance for authorization tests.', $5, $6)`,
+      [grievanceId, trackingId, ownerId, category, ruleId, departmentId],
     )
     const assignedAt = new Date()
     await testPool.query(
@@ -116,14 +117,15 @@ try {
     )
     await testPool.query(
       `UPDATE grievances SET status = 'ASSIGNED', department_id = $2, current_officer_id = $3,
-       current_assignment_id = $4, sla_rule_id = $5, sla_started_at = $6::timestamptz, sla_deadline_at = $6::timestamptz + interval '168 hours',
-       sla_duration_hours = 168, version = version + 1 WHERE id = $1`,
-      [grievanceId, departmentId, currentOfficerId, assignmentId, slaRuleId, assignedAt],
+       current_assignment_id = $4, sla_rule_id = $5, sla_started_at = $6::timestamptz,
+       sla_deadline_at = $6::timestamptz + make_interval(hours => $7),
+       sla_duration_hours = $7, version = version + 1 WHERE id = $1`,
+      [grievanceId, departmentId, currentOfficerId, assignmentId, ruleId, assignedAt, duration],
     )
     return grievanceId
   }
-  const ownedGrievanceId = await assigned(citizenId, officerId, dept1, 'GR-2099-20001')
-  const otherGrievanceId = await assigned(otherCitizenId, otherOfficerId, dept2, 'GR-2099-20002')
+  const ownedGrievanceId = await assigned(citizenId, officerId, dept1, slaRuleId, 'roads', 168, 'GR-2099-20001')
+  const otherGrievanceId = await assigned(otherCitizenId, otherOfficerId, dept2, otherSlaRuleId, 'electricity', 48, 'GR-2099-20002')
 
   const app = express()
   app.use(express.json({ limit: '1mb' }))

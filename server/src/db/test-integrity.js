@@ -40,9 +40,9 @@ async function createAssignedGrievance({ citizenId, officerId, departmentId, ass
   const grievanceId = randomUUID()
   const assignmentId = randomUUID()
   await client.query(
-    `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description)
-     VALUES ($1, $2, $3, 'roads', 'Synthetic fixture', 'Synthetic description for database integrity tests.')`,
-    [grievanceId, trackingId, citizenId],
+    `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description, sla_rule_id, target_department_id)
+     VALUES ($1, $2, $3, 'roads', 'Synthetic fixture', 'Synthetic description for database integrity tests.', $4, $5)`,
+    [grievanceId, trackingId, citizenId, slaRuleId, departmentId],
   )
   const assignedAt = new Date()
   const deadline = new Date(assignedAt.getTime() + 168 * 60 * 60 * 1000)
@@ -70,7 +70,7 @@ try {
   await runMigrations(client)
   await runMigrations(client)
   const migrationRows = await client.query('SELECT count(*)::int AS count FROM schema_migrations')
-  assert(migrationRows.rows[0].count === 3, 'migration runner records and skips already-applied migrations')
+  assert(migrationRows.rows[0].count === 4, 'migration runner records and skips already-applied migrations')
   console.info('[db:test] Migration execution and repeated execution passed.')
 
   await client.query('BEGIN')
@@ -85,17 +85,17 @@ try {
   const departmentId = randomUUID()
   const departmentTwoId = randomUUID()
   await client.query('INSERT INTO departments (id, code, name) VALUES ($1, $2, $3), ($4, $5, $6)', [departmentId, 'TST1', 'Test Department One', departmentTwoId, 'TST2', 'Test Department Two'])
-  await client.query('INSERT INTO officers (user_id, department_id, display_name) VALUES ($1, $2, $3), ($4, $5, $6)', [officerId, departmentId, 'Synthetic Officer One', officerTwoId, departmentTwoId, 'Synthetic Officer Two'])
+  await client.query('INSERT INTO officers (user_id, department_id, display_name) VALUES ($1, $2, $3), ($4, $5, $6)', [officerId, departmentId, 'Synthetic Officer One', officerTwoId, departmentId, 'Synthetic Officer Two'])
 
   const slaRuleId = randomUUID()
   await client.query(
     `INSERT INTO sla_rules (id, name, category, department_id, resolution_hours, followup_hours)
-     VALUES ($1, 'Test roads rule', 'roads', NULL, 168, 48)`,
-    [slaRuleId],
+     VALUES ($1, 'Test roads rule', 'roads', $2, 168, 48)`,
+    [slaRuleId, departmentId],
   )
 
   const first = await createAssignedGrievance({ citizenId, officerId, departmentId, assignerId, slaRuleId, trackingId: 'GR-2099-10001' })
-  const second = await createAssignedGrievance({ citizenId: citizenTwoId, officerId: officerTwoId, departmentId: departmentTwoId, assignerId, slaRuleId, trackingId: 'GR-2099-10002' })
+  const second = await createAssignedGrievance({ citizenId: citizenTwoId, officerId: officerTwoId, departmentId, assignerId, slaRuleId, trackingId: 'GR-2099-10002' })
   const initialSla = await client.query(
     'SELECT extract(epoch FROM (sla_deadline_at - sla_started_at)) / 3600 AS hours FROM grievances WHERE id = $1',
     [first.grievanceId],
@@ -115,9 +115,9 @@ try {
   )
   const filedId = randomUUID()
   await client.query(
-    `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description)
-     VALUES ($1, 'GR-2099-10003', $2, 'roads', 'Invalid transition fixture', 'Synthetic description for transition checks.')`,
-    [filedId, citizenId],
+    `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description, sla_rule_id, target_department_id)
+     VALUES ($1, 'GR-2099-10003', $2, 'roads', 'Invalid transition fixture', 'Synthetic description for transition checks.', $3, $4)`,
+    [filedId, citizenId, slaRuleId, departmentId],
   )
   await expectFailure(
     'lifecycle trigger rejects a real FILED to VERIFIED_RESOLVED transition',

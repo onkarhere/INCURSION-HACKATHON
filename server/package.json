@@ -11,7 +11,8 @@
     "db:test": "node src/db/test-integrity.js",
     "auth:provision": "node src/db/provision-user.js",
     "auth:provision-demos": "node src/db/provision-demos.js",
-    "auth:test": "node src/db/test-auth.js"
+    "auth:test": "node src/db/test-auth.js",
+    "api:test": "node src/db/test-grievances.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

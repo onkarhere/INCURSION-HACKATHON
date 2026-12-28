@@ -10,12 +10,12 @@ const departments = [
 ]
 
 const rules = [
-  ['Roads default', 'roads', 168],
-  ['Water default', 'water', 72],
-  ['Electricity default', 'electricity', 48],
-  ['Garbage default', 'garbage', 48],
-  ['Traffic default', 'traffic', 120],
-  ['Other default', 'other', 168],
+  ['Roads default', 'roads', 168, 'PMC'],
+  ['Water default', 'water', 72, 'WSB'],
+  ['Electricity default', 'electricity', 48, 'MSEDCL'],
+  ['Garbage default', 'garbage', 48, 'SWD'],
+  ['Traffic default', 'traffic', 120, 'TP'],
+  ['Other default', 'other', 168, 'GA'],
 ]
 
 const client = await pool.connect()
@@ -27,12 +27,15 @@ try {
       [code, name],
     )
   }
-  for (const [name, category, resolutionHours] of rules) {
-    await client.query(
-      `INSERT INTO sla_rules (name, category, resolution_hours, followup_hours)
-       VALUES ($1, $2, $3, 48) ON CONFLICT (category) DO NOTHING`,
-      [name, category, resolutionHours],
+  for (const [name, category, resolutionHours, departmentCode] of rules) {
+    const inserted = await client.query(
+      `INSERT INTO sla_rules (name, category, department_id, resolution_hours, followup_hours)
+       SELECT $1, $2, id, $3, 48 FROM departments WHERE code = $4 AND is_active
+       ON CONFLICT (category) DO NOTHING`,
+      [name, category, resolutionHours, departmentCode],
     )
+    const configured = await client.query('SELECT 1 FROM sla_rules sr JOIN departments d ON d.id = sr.department_id WHERE sr.category = $1 AND d.code = $2', [category, departmentCode])
+    if (!inserted.rowCount && !configured.rowCount) throw new Error(`No active department route exists for ${category}.`)
   }
   await client.query('COMMIT')
   console.info('[db] Synthetic departments and SLA rules are present.')

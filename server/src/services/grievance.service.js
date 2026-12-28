@@ -1,0 +1,122 @@
+import { randomInt, randomUUID } from 'node:crypto'
+import { pool } from '../config/database.js'
+
+export class ServiceError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code }
+}
+
+function publicRow(row) {
+  return {
+    trackingId: row.tracking_id,
+    status: row.status,
+    department: row.public_department,
+    filedAt: row.created_at,
+    updatedAt: row.updated_at,
+    awaitingCitizenVerification: row.status === 'AWAITING_CITIZEN_VERIFICATION',
+    hasDisputedResolution: row.has_dispute,
+    events: row.events,
+  }
+}
+
+export async function fileGrievance(userId, input, db = pool, requestId = null) {
+  const client = await db.connect()
+  try {
+    await client.query('BEGIN')
+    const route = await client.query(
+      `SELECT sr.id AS sla_rule_id, sr.department_id, d.name AS department
+       FROM sla_rules sr JOIN departments d ON d.id = sr.department_id
+       WHERE sr.category = $1 AND sr.is_active AND d.is_active
+         AND sr.effective_from <= now() AND (sr.effective_to IS NULL OR sr.effective_to > now())`,
+      [input.category],
+    )
+    if (!route.rowCount) throw new ServiceError(400, 'INVALID_CATEGORY', 'The selected category is not available.')
+    let inserted
+    for (let attempt = 0; attempt < 3 && !inserted; attempt += 1) {
+      const trackingId = `GR-${new Date().getUTCFullYear()}-${randomInt(10000, 100000000)}`
+      const result = await client.query(
+        `INSERT INTO grievances (id, tracking_id, citizen_id, category, title, description, address, landmark, city, latitude, longitude, sla_rule_id, target_department_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         ON CONFLICT (tracking_id) DO NOTHING RETURNING id, tracking_id, status, category, title, description, created_at, target_department_id`,
+        [randomUUID(), trackingId, userId, input.category, input.title, input.description, input.location.address ?? null,
+          input.location.landmark ?? null, input.location.city ?? null, input.location.latitude ?? null,
+          input.location.longitude ?? null, route.rows[0].sla_rule_id, route.rows[0].department_id],
+      )
+      inserted = result.rows[0]
+    }
+    if (!inserted) throw new ServiceError(503, 'TRACKING_ID_UNAVAILABLE', 'A tracking ID could not be generated. Please try again.')
+    await client.query(
+      `INSERT INTO audit_events (grievance_id, actor_user_id, event_type, entity_type, metadata, request_id)
+       VALUES ($1,$2,'GRIEVANCE_FILED','GRIEVANCE',$3::jsonb,$4)`,
+      [inserted.id, userId, JSON.stringify({ publicTitle: 'Grievance filed.', publicNote: 'Your grievance was filed.' }), requestId],
+    )
+    await client.query('COMMIT')
+    return { trackingId: inserted.tracking_id, status: inserted.status, category: inserted.category,
+      title: inserted.title, description: inserted.description, department: route.rows[0].department,
+      createdAt: inserted.created_at, version: 1 }
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally { client.release() }
+}
+
+export async function listMine(userId, { limit, offset, status }, db = pool) {
+  const values = [userId]
+  let statusClause = ''
+  if (status) { values.push(status); statusClause = ` AND g.status = $${values.length}` }
+  const count = await db.query(`SELECT count(*)::int AS total FROM grievances g WHERE g.citizen_id = $1${statusClause}`, values)
+  values.push(limit, offset)
+  const rows = await db.query(
+    `SELECT g.id, g.tracking_id, g.status, g.category, g.title, g.created_at, g.updated_at,
+       COALESCE(cd.name, td.name) AS department, g.version
+     FROM grievances g LEFT JOIN departments cd ON cd.id = g.department_id
+     JOIN departments td ON td.id = g.target_department_id
+     WHERE g.citizen_id = $1${statusClause} ORDER BY g.created_at DESC, g.id
+     LIMIT $${values.length - 1} OFFSET $${values.length}`,
+    values,
+  )
+  return { items: rows.rows.map((r) => ({ id: r.id, trackingId: r.tracking_id, status: r.status, category: r.category,
+    title: r.title, department: r.department, createdAt: r.created_at, updatedAt: r.updated_at, version: r.version })),
+    total: count.rows[0].total, limit, offset }
+}
+
+export async function grievanceDetails(id, db = pool) {
+  const result = await db.query(
+    `SELECT g.id, g.tracking_id, g.citizen_id, g.category, g.title, g.description, g.address, g.landmark, g.city,
+       g.latitude, g.longitude, g.priority, g.status, g.department_id, g.current_officer_id, g.sla_started_at,
+       g.sla_deadline_at, g.sla_stopped_at, g.version, g.created_at, g.updated_at, COALESCE(cd.name, td.name) AS department
+     FROM grievances g LEFT JOIN departments cd ON cd.id = g.department_id
+     JOIN departments td ON td.id = g.target_department_id WHERE g.id = $1`, [id],
+  )
+  if (!result.rowCount) return null
+  const row = result.rows[0]
+  const [assignments, events] = await Promise.all([
+    db.query(`SELECT a.id, a.department_id, d.name AS department, a.officer_id, o.display_name AS officer,
+       a.assigned_by, a.assigned_at, a.ended_at, a.handoff_reason
+       FROM assignments a JOIN departments d ON d.id = a.department_id JOIN officers o ON o.user_id = a.officer_id
+       WHERE a.grievance_id = $1 ORDER BY a.assigned_at`, [id]),
+    db.query(`SELECT event_type, metadata, created_at FROM audit_events WHERE grievance_id = $1 ORDER BY created_at, id`, [id]),
+  ])
+  return { id: row.id, trackingId: row.tracking_id, category: row.category, title: row.title, description: row.description,
+    location: { address: row.address, landmark: row.landmark, city: row.city, latitude: row.latitude, longitude: row.longitude },
+    priority: row.priority, status: row.status, department: row.department, version: row.version, filedAt: row.created_at,
+    updatedAt: row.updated_at, sla: { startedAt: row.sla_started_at, deadlineAt: row.sla_deadline_at, stoppedAt: row.sla_stopped_at },
+    assignments: assignments.rows, timeline: events.rows.map((event) => ({ type: event.event_type, createdAt: event.created_at,
+      publicTitle: event.metadata.publicTitle ?? null, publicNote: event.metadata.publicNote ?? null })) }
+}
+
+export async function publicTracking(trackingId, db = pool) {
+  const result = await db.query(
+    `SELECT g.tracking_id, g.status, g.created_at, g.updated_at, COALESCE(cd.name, td.name) AS public_department,
+       EXISTS (SELECT 1 FROM disputes d WHERE d.grievance_id = g.id) AS has_dispute,
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('type', e.event_type, 'createdAt', e.created_at,
+         'title', CASE e.event_type WHEN 'GRIEVANCE_FILED' THEN 'Grievance filed.' WHEN 'ASSIGNED' THEN 'Assigned to department.'
+           WHEN 'TRANSFERRED' THEN 'Case transferred.' WHEN 'RESOLUTION_SUBMITTED' THEN 'Resolution submitted.'
+           WHEN 'CITIZEN_ACCEPTED' THEN 'Resolution accepted.' WHEN 'CITIZEN_DISPUTED' THEN 'Resolution disputed.' END)
+         ORDER BY e.created_at, e.id)
+         FROM audit_events e WHERE e.grievance_id = g.id AND e.event_type IN
+           ('GRIEVANCE_FILED','ASSIGNED','TRANSFERRED','RESOLUTION_SUBMITTED','CITIZEN_ACCEPTED','CITIZEN_DISPUTED')), '[]'::jsonb) AS events
+     FROM grievances g LEFT JOIN departments cd ON cd.id = g.department_id
+     JOIN departments td ON td.id = g.target_department_id WHERE g.tracking_id = $1`, [trackingId],
+  )
+  return result.rowCount ? publicRow(result.rows[0]) : null
+}

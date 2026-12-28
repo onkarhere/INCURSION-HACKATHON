@@ -7,6 +7,8 @@ import { notFound } from './middleware/notFound.js'
 import { requestLogger } from './middleware/requestLogger.js'
 import { createAuthRouter } from './routes/auth.routes.js'
 import healthRoutes from './routes/health.routes.js'
+import { createGrievanceRouter, createAssignmentRouter } from './routes/grievance.routes.js'
+import { createPublicGrievanceRouter } from './routes/public-grievance.routes.js'
 
 const app = express()
 
@@ -26,6 +28,9 @@ app.use(requestLogger)
 app.use(express.json({ limit: '1mb' }))
 
 app.use('/api/auth', createAuthRouter())
+app.use('/api/grievances', createGrievanceRouter())
+app.use('/api/assignments', createAssignmentRouter())
+app.use('/api/public/grievances', createPublicGrievanceRouter())
 app.use('/api/health', healthRoutes)
 app.use(notFound)
 app.use(errorHandler)
