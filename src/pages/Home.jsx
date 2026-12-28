@@ -1,15 +1,55 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight } from 'lucide-react'
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight, Sun, Moon } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
 import { Badge, StatusStamp, SectionLabel, Logo } from '../components/ui.jsx'
 
 const STEPS = [
-  { n: '1. Report', d: 'File a grievance and get a unique tracking ID.', icon: FileText, bg: '#f5e3d1', fg: '#5a3418' },
-  { n: '2. Assign', d: 'Department and officer are recorded; SLA starts.', icon: Users, bg: '#ece8fb', fg: '#3d3480' },
-  { n: '3. Act + Evidence', d: 'Officer records actions with supporting proof.', icon: Cog, bg: '#e2f1ea', fg: '#2c5f47' },
-  { n: '4. Verify', d: 'Citizen confirms or disputes the closure.', icon: ShieldCheck, bg: '#fbe6dd', fg: '#7a3a24' },
-  { n: '5. Resolved', d: 'Only when verified by the citizen.', icon: CheckCircle2, bg: '#e6f2dc', fg: '#3a6326' },
+  {
+    n: '1. Report',
+    label: 'Report',
+    d: 'File a grievance and get a tracking ID.',
+    icon: FileText,
+    bg: '#f5e3d1',
+    fg: '#5a3418',
+    circle: 'bg-[#fce0cd] text-[#b54a28] dark:bg-[#3a2418] dark:text-[#f2a882]',
+  },
+  {
+    n: '2. Assign',
+    label: 'Assign',
+    d: 'Department and officer are assigned.',
+    icon: Users,
+    bg: '#ece8fb',
+    fg: '#3d3480',
+    circle: 'bg-[#dfe9fb] text-[#3f62c9] dark:bg-[#1e2a44] dark:text-[#9db4f2]',
+  },
+  {
+    n: '3. Act + Evidence',
+    label: 'Act + Evidence',
+    d: 'Officer completes work and uploads proof.',
+    icon: Cog,
+    bg: '#e2f1ea',
+    fg: '#2c5f47',
+    circle: 'bg-[#eae2f8] text-[#6b4bb8] dark:bg-[#2c2342] dark:text-[#c0a8f0]',
+  },
+  {
+    n: '4. Verify',
+    label: 'Verify',
+    d: 'Citizen verifies the work.',
+    icon: ShieldCheck,
+    bg: '#fbe6dd',
+    fg: '#7a3a24',
+    circle: 'bg-[#fde7c2] text-[#ab741b] dark:bg-[#3a2b15] dark:text-[#f2c37a]',
+  },
+  {
+    n: '5. Resolved',
+    label: 'Resolved',
+    d: 'Complaint officially closed.',
+    icon: CheckCircle2,
+    bg: '#e6f2dc',
+    fg: '#3a6326',
+    circle: 'bg-[#2f6d46] text-white',
+  },
 ]
 
 const STATS = [
@@ -64,6 +104,66 @@ function StatsCounter({ value, suffix = '', duration = 1.5, className = '' }) {
   )
 }
 
+function HowItWorksPanel({ className = '' }) {
+  return (
+    <div
+      className={
+        'rounded-[34px] border border-[#f2e0cf] bg-[#fbf1e5] p-5 pb-7 shadow-[0_18px_40px_-24px_rgba(120,80,45,0.35)] dark:border-line dark:bg-surface2 sm:p-8 sm:pb-9 lg:p-10 lg:pb-11 ' +
+        className
+      }
+    >
+      <div className="flex items-center justify-center gap-3">
+        <span className="h-px w-7 bg-clay/60 sm:w-9" />
+        <span className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#9a744f] dark:text-muted">How it works</span>
+        <span className="h-px w-7 bg-clay/60 sm:w-9" />
+      </div>
+      <h2 className="mt-3 text-balance text-center font-serif text-[25px] font-semibold leading-[1.12] tracking-[-0.01em] text-ink sm:text-[32px] lg:text-[36px]">
+        One Platform. One Lifecycle.
+      </h2>
+      <p className="mx-auto mt-2 text-balance max-w-[380px] text-center text-[13.5px] leading-relaxed text-muted sm:text-[15px]">
+        From complaint to resolution, in just a few steps.
+      </p>
+
+      <div className="relative mx-auto mt-7 max-w-[540px] sm:mt-9">
+        <div className="absolute bottom-[30px] left-[29px] top-[30px] w-[2px] rounded-full bg-[#e2d0bd] dark:bg-line sm:left-[33px]" />
+        <ol className="relative">
+          {STEPS.map((s, i) => {
+            const Icon = s.icon
+            const last = i === STEPS.length - 1
+            if (last) {
+              return (
+                <li
+                  key={s.n}
+                  className="relative z-10 -ml-3 mt-4 flex items-center gap-4 rounded-[24px] border border-[#d3e5c2] bg-[#e9f3dd] py-4 pl-3 pr-5 shadow-[0_12px_26px_-16px_rgba(47,109,70,0.45)] dark:border-sage/30 dark:bg-[#223227] sm:mt-5 sm:gap-5 sm:py-5 sm:pl-4 sm:pr-7"
+                >
+                  <span className={'grid h-[60px] w-[60px] shrink-0 place-items-center rounded-full ' + s.circle}>
+                    <Icon className="h-7 w-7" strokeWidth={2.6} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[16.5px] font-bold text-[#1f4a31] dark:text-[#d5ecd9] sm:text-[19px]">{s.label}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-[#4f6d59] dark:text-muted sm:text-[14.5px]">{s.d}</p>
+                  </div>
+                </li>
+              )
+            }
+            return (
+              <li key={s.n} className="relative flex items-center gap-4 sm:gap-5 [&:not(:first-child)]:mt-3 sm:[&:not(:first-child)]:mt-4">
+                <span className={'relative z-10 grid h-[60px] w-[60px] shrink-0 place-items-center rounded-full ' + s.circle}>
+                  <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.9} />
+                </span>
+                <div className="min-w-0 flex-1 rounded-[24px] bg-[#fffaf4] px-5 py-4 shadow-[0_10px_24px_-14px_rgba(120,80,45,0.3)] ring-1 ring-[#f1e0cf]/80 dark:bg-surface dark:ring-line">
+                  <p className="text-[15.5px] font-bold text-ink sm:text-[18px]">{s.label}</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-muted sm:text-[14.5px]">{s.d}</p>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </div>
+  )
+}
+
 function activitySub(g) {
   if (g.status === 'verified') return 'Verified by Citizen'
   if (g.status === 'resolved') return 'Awaiting Citizen Verification'
@@ -104,9 +204,10 @@ function ActivityList({ items, mobile = false }) {
 }
 
 export default function Home({ onLogin }) {
-  const { state } = useApp()
+  const { state, dispatch } = useApp()
   const d = derive(state)
   const recent = d.recent
+  const dark = state.theme === 'dark'
 
   return (
     <>
@@ -119,10 +220,19 @@ export default function Home({ onLogin }) {
 
         <div className="relative flex items-center justify-between px-5 pt-5">
           <Logo />
-          <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
-            <Bell className="h-[22px] w-[22px]" />
-            {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
-          </a>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => dispatch({ type: 'THEME', theme: dark ? 'light' : 'dark' })}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="grid h-10 w-10 place-items-center rounded-full text-ink active:bg-surface2"
+            >
+              {dark ? <Sun className="h-[21px] w-[21px]" /> : <Moon className="h-[21px] w-[21px]" />}
+            </button>
+            <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
+              <Bell className="h-[22px] w-[22px]" />
+              {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
+            </a>
+          </div>
         </div>
 
         <div className="relative px-5 pt-8">
@@ -158,34 +268,7 @@ export default function Home({ onLogin }) {
           })}
         </div>
 
-        <div className="relative mx-4 mt-7">
-          <SectionLabel>How it works</SectionLabel>
-          <h2 className="mt-3 font-serif text-[24px] font-semibold leading-[1.12] text-ink">
-            One Platform.
-            <br />
-            One Lifecycle.
-          </h2>
-          <p className="mt-2 max-w-[300px] text-[13px] leading-relaxed text-muted">A transparent journey, from complaint to verified resolution.</p>
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
-            {STEPS.map((s, i) => {
-              const Icon = s.icon
-              const last = i === STEPS.length - 1
-              return (
-                <div
-                  key={s.n}
-                  className={'rounded-2xl p-4 ' + (last ? 'col-span-2 flex items-center gap-4' : 'flex min-h-[128px] flex-col justify-between')}
-                  style={{ background: s.bg }}
-                >
-                  <Icon className="h-6 w-6 shrink-0" style={{ color: s.fg }} strokeWidth={1.8} />
-                  <div className={last ? 'min-w-0' : 'mt-4'}>
-                    <p className="text-[14px] font-bold" style={{ color: '#2e1b12' }}>{s.n}</p>
-                    <p className="mt-0.5 text-[11.5px] leading-snug text-[#4c3628]">{s.d}</p>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
+        <HowItWorksPanel className="relative mx-4 mt-7" />
 
         <div className="relative mx-4 mt-7 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
           <div className="flex items-center justify-between py-2">

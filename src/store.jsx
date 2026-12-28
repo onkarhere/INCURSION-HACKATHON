@@ -13,7 +13,8 @@ function initialState() {
     notifications: BASE_NOTIFICATIONS,
     depts: BASE_DEPTS,
     trend: BASE_TREND,
-    theme: 'light',
+    theme: 'dark',
+    themeSet: false,
   }
 }
 
@@ -26,6 +27,8 @@ function load() {
     const merged = { ...initialState(), ...s }
     merged.user = { ...DEFAULT_USER, ...(merged.user || {}) }
     if (!['citizen', 'officer'].includes(merged.user.role)) merged.user.role = 'citizen'
+    // Dark mode is the default until the user picks a mode themselves.
+    if (merged.themeSet !== true) merged.theme = 'dark'
     return merged
   } catch {
     return initialState()
@@ -249,7 +252,7 @@ function reducer(state, action) {
     case 'SET_ROLE':
       return { ...state, user: { ...state.user, role: action.role === 'officer' ? 'officer' : 'citizen' } }
     case 'THEME':
-      return { ...state, theme: action.theme }
+      return { ...state, theme: action.theme === 'light' ? 'light' : 'dark', themeSet: true }
     case 'RESET':
       return initialState()
     default:
