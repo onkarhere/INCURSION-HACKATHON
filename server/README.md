@@ -1,0 +1,43 @@
+# The Loop backend
+
+## Local configuration
+
+Copy `.env.example` to `.env`. Set the PostgreSQL connection values and use separate random values of at least 32 bytes for `JWT_SECRET` and `REFRESH_TOKEN_PEPPER`. `.env` is ignored by Git. Do not use the example placeholders as runtime secrets.
+
+Run `npm run db:migrate` before provisioning accounts. Synthetic departments and SLA reference rows can be loaded with `npm run db:seed`.
+
+For four local demo accounts, set distinct `DEMO_CITIZEN_PASSWORD`, `DEMO_OFFICER_PASSWORD`, `DEMO_ASSIGNER_PASSWORD`, and `DEMO_OVERSIGHT_PASSWORD` values in the ignored `.env`, then run `npm run auth:provision-demos`. Passwords are bcrypt-hashed and are not printed. The command is development-only and never overwrites an existing account. Remove or retain the local values as appropriate for the demo; they are not source-controlled.
+
+## Authentication API
+
+Responses use `{ "data": ... }` for success and `{ "error": { "code", "message", "details", "requestId" } }` for errors. Login errors do not disclose whether an account exists.
+
+### `POST /api/auth/login`
+
+Request:
+
+```json
+{ "email": "citizen.demo@the-loop.invalid", "password": "<local demo password>" }
+```
+
+Returns a 15-minute access JWT and safe user fields in JSON. The opaque seven-day refresh token is set only in the `loop_refresh` HttpOnly cookie, scoped to `/api/auth` and SameSite Strict. The cookie is Secure in production. Login is limited to five attempts per IP per 15 minutes.
+
+### `POST /api/auth/refresh`
+
+Send the refresh cookie and an `Origin` matching `FRONTEND_ORIGIN`; do not include a request body. Returns a new access JWT and rotates the refresh cookie. A previously rotated token is rejected and revokes its session.
+
+### `POST /api/auth/logout`
+
+Send the refresh cookie and matching `Origin`; do not include a request body. Revokes the session and clears the cookie. Repeated logout is safe.
+
+### `GET /api/auth/me`
+
+Send `Authorization: Bearer <access JWT>`. Returns the live server-side role and safe user profile fields. Each request verifies that the associated session remains active.
+
+## Authorization middleware
+
+`authenticate()` validates JWT signature, issuer, audience and expiry, then checks the backing session and current account state. `requireRoles(...roles)` enforces explicit route roles. `requireGrievanceAccess()` supports citizen ownership, the currently assigned officer, explicitly enabled assigner access, and explicitly enabled read-only oversight. Unauthorized private grievance IDs return 404. Oversight access is denied for mutation methods.
+
+## Database checks
+
+`npm run auth:test` and `npm run db:test` create generated temporary schemas in the configured database, run migrations there, and drop only those schemas. They do not reset the development schema. `npm run db:migrate` applies forward-only migrations; there is no reset command.

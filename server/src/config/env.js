@@ -49,3 +49,15 @@ export const env = Object.freeze({
     max: 10,
   }),
 })
+
+export function getAuthSecrets() {
+  const jwtSecret = process.env.JWT_SECRET
+  const refreshTokenPepper = process.env.REFRESH_TOKEN_PEPPER
+  for (const [key, value] of [['JWT_SECRET', jwtSecret], ['REFRESH_TOKEN_PEPPER', refreshTokenPepper]]) {
+    if (!value || Buffer.byteLength(value, 'utf8') < 32 || value.startsWith('replace-with-')) {
+      throw new Error(`${key} must be configured with a unique random value of at least 32 bytes in server/.env.`)
+    }
+  }
+  if (jwtSecret === refreshTokenPepper) throw new Error('JWT_SECRET and REFRESH_TOKEN_PEPPER must be different values.')
+  return { jwtSecret, refreshTokenPepper }
+}
