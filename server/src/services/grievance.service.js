@@ -50,7 +50,7 @@ export async function fileGrievance(userId, input, db = pool, requestId = null) 
       [inserted.id, userId, JSON.stringify({ publicTitle: 'Grievance filed.', publicNote: 'Your grievance was filed.' }), requestId],
     )
     await client.query('COMMIT')
-    return { trackingId: inserted.tracking_id, status: inserted.status, category: inserted.category,
+    return { id: inserted.id, trackingId: inserted.tracking_id, status: inserted.status, category: inserted.category,
       title: inserted.title, description: inserted.description, department: route.rows[0].department,
       createdAt: inserted.created_at, version: 1 }
   } catch (error) {

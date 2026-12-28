@@ -67,7 +67,13 @@ try {
   const payload={category:'roads',title:'Pothole outside my home',description:'Large pothole creates a hazard for road users.',location:{address:'Example Road, near park',city:'Pune'}}
   const filed=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:payload})
   assert(filed.response.status===201 && filed.payload.data.status==='FILED','citizen filing persists a FILED grievance')
+  assert(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(filed.payload.data.id),'successful filing returns a UUID')
   const record=(await db.query('SELECT * FROM grievances WHERE tracking_id=$1',[filed.payload.data.trackingId])).rows[0]
+  assert(filed.payload.data.id===record.id,'filing response id matches the newly created database record')
+  assert(filed.payload.data.trackingId===record.tracking_id,'filing response preserves the generated tracking ID')
+  assert(filed.payload.data.status===record.status && filed.payload.data.category===record.category && filed.payload.data.title===record.title
+    && filed.payload.data.description===record.description && filed.payload.data.department==='Roads Dept'
+    && filed.payload.data.createdAt && filed.payload.data.version===1,'filing response preserves existing fields and formats')
   assert(record.sla_rule_id===roads && record.target_department_id===dept && record.sla_started_at===null,'filing records category route and leaves SLA clock stopped')
   const jpg={name:'citizen-photo.jpg',type:'image/jpeg',buffer:Buffer.from([0xff,0xd8,0xff,0xe0,0x00])}
   const pdf={name:'citizen-report.pdf',type:'application/pdf',buffer:Buffer.from('%PDF-1.7\nsynthetic evidence')}
