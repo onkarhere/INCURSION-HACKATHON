@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut } from 'lucide-react'
 import { useApp } from './store.jsx'
-import { Logo, Sheet, Btn } from './components/ui.jsx'
+import { Logo, Sheet, Btn, FieldError } from './components/ui.jsx'
+import { cleanInput, cleanLine, validateName, validatePhone, useActionGuard } from './security.js'
 import Home from './pages/Home.jsx'
 import FileGrievance from './pages/FileGrievance.jsx'
 import Track from './pages/Track.jsx'
@@ -124,26 +125,74 @@ function LoginSheet({ open, onClose }) {
   const { dispatch } = useApp()
   const [name, setName] = useState('Onkar Mukewar')
   const [phone, setPhone] = useState('9876543210')
+  const [role, setRole] = useState('citizen')
+  const [touched, setTouched] = useState({})
+  const [tried, setTried] = useState(false)
+  const [busy, run] = useActionGuard()
+  const nameErr = tried || touched.name ? validateName(name) : ''
+  const phoneErr = tried || touched.phone ? validatePhone(phone) : ''
+
+  const submit = () =>
+    run(() => {
+      if (validateName(name) || validatePhone(phone)) {
+        setTried(true)
+        return false
+      }
+      dispatch({ type: 'SIGN_IN', payload: { name: cleanLine(name), phone, role } })
+      setTouched({})
+      setTried(false)
+      onClose()
+      navigate(role === 'officer' ? 'officer' : 'profile')
+      return true
+    })
+
   return (
     <Sheet open={open} onClose={onClose} title="Welcome to The Loop">
       <p className="mb-5 text-sm text-muted">
-        This is a prototype. Sign in with the demo citizen account to file, track and verify grievances. Any details work.
+        This is a prototype. Sign in with the demo account to file, track and verify grievances. Your number is shown masked.
       </p>
       <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Full name</label>
-      <input value={name} onChange={(e) => setName(e.target.value)} className="mb-4 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Mobile number</label>
-      <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} inputMode="numeric" className="mb-6 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-      <Btn
-        variant="dark"
-        className="w-full"
-        disabled={!name.trim() || phone.length < 10}
-        onClick={() => {
-          dispatch({ type: 'SIGN_IN' })
-          onClose()
-          navigate('profile')
-        }}
-      >
-        Continue as Citizen
+      <input
+        value={name}
+        onChange={(e) => setName(cleanInput(e.target.value).slice(0, 60))}
+        onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+        maxLength={60}
+        autoComplete="name"
+        aria-invalid={!!nameErr}
+        className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
+      />
+      <FieldError>{nameErr}</FieldError>
+      <label className="mb-1 mt-4 block text-xs font-semibold uppercase tracking-wide text-muted">Mobile number</label>
+      <input
+        value={phone}
+        onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
+        onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+        inputMode="numeric"
+        autoComplete="tel"
+        aria-invalid={!!phoneErr}
+        className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
+      />
+      <FieldError>{phoneErr}</FieldError>
+      <p className="mb-1 mt-5 block text-xs font-semibold uppercase tracking-wide text-muted">Sign in as</p>
+      <div className="mb-6 inline-flex w-full rounded-full border border-line bg-bg p-1" role="radiogroup" aria-label="Account type">
+        {[
+          { id: 'citizen', label: 'Citizen' },
+          { id: 'officer', label: 'Officer (demo)' },
+        ].map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            role="radio"
+            aria-checked={role === r.id}
+            onClick={() => setRole(r.id)}
+            className={'flex-1 rounded-full px-4 py-2 text-[13px] font-semibold transition ' + (role === r.id ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      <Btn variant="dark" className="w-full" disabled={busy} onClick={submit}>
+        {busy ? 'Signing in...' : role === 'officer' ? 'Continue as Officer' : 'Continue as Citizen'}
       </Btn>
       <p className="mt-3 text-center text-xs text-muted">Demo mode · no OTP · no real data is stored</p>
     </Sheet>

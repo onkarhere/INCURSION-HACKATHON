@@ -2,14 +2,22 @@ import { useState } from 'react'
 import { ArrowLeft, Search, ArrowRight, Check, MoreHorizontal, CalendarDays, FileText, FastForward, ShieldAlert, ShieldCheck, Clock, MapPin } from 'lucide-react'
 import { useApp, fmtDate, slaInfo, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { StatusBadge, Btn, SectionLabel } from '../components/ui.jsx'
+import { StatusStamp, Btn, SectionLabel, FieldError } from '../components/ui.jsx'
+import { LIMITS, cleanInput, validateTrackingId } from '../security.js'
 
 function SearchPanel({ go }) {
   const { state } = useApp()
   const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
   const submit = (e) => {
     e.preventDefault()
-    if (q.trim()) go(q.trim().toUpperCase())
+    const problem = validateTrackingId(q)
+    if (problem) {
+      setErr(problem)
+      return
+    }
+    setErr('')
+    go(cleanInput(q).trim().toUpperCase())
   }
   const sorted = [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
   return (
@@ -29,9 +37,14 @@ function SearchPanel({ go }) {
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(cleanInput(e.target.value).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, LIMITS.tracking))
+              if (err) setErr('')
+            }}
+            maxLength={LIMITS.tracking}
             placeholder="e.g. GR-2026-78432"
             aria-label="Tracking ID"
+            aria-invalid={!!err}
             className="h-12 w-full rounded-full border border-line bg-bg pl-11 pr-3 text-base font-medium uppercase tracking-wide text-ink outline-none placeholder:normal-case placeholder:text-[14px] placeholder:tracking-normal focus:border-clay md:h-11 md:text-sm"
           />
         </div>
@@ -39,6 +52,7 @@ function SearchPanel({ go }) {
           Track
         </Btn>
       </form>
+      <FieldError className="px-4">{err}</FieldError>
 
       <h2 className="mt-7 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-muted md:mt-6">Your Recent Complaints</h2>
       <div className="no-scrollbar mt-3 space-y-2.5 md:max-h-[430px] md:overflow-y-auto md:pr-0.5 lg:max-h-[520px]">
@@ -51,7 +65,7 @@ function SearchPanel({ go }) {
               <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
               <p className="truncate text-[11.5px] text-muted">{g.id} · {timeAgo(g.lastUpdateAt)}</p>
             </div>
-            <StatusBadge status={g.status} short className="h-6 shrink-0 px-2 text-[10.5px]" />
+            <StatusStamp status={g.status} className="shrink-0 px-2 py-0.5 text-[9.5px] tracking-[0.12em]" />
           </a>
         ))}
       </div>
@@ -89,12 +103,12 @@ function TrackDetail({ g }) {
           <img src={g.image || g.mobileImage || '/img/track-road.jpg'} alt="" className="h-full w-full object-cover" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="whitespace-nowrap font-serif text-[15.5px] font-bold tracking-wide text-ink md:text-[17px]">{g.id}</span>
-            <StatusBadge status={g.status} className="ml-auto shrink-0 px-2 py-0.5 text-[10.5px] md:px-3 md:py-1 md:text-xs" />
-          </div>
+          <span className="block truncate whitespace-nowrap font-serif text-[15.5px] font-bold tracking-wide text-ink md:text-[17px]">{g.id}</span>
           <p className="mt-0.5 truncate text-[14px] font-medium text-ink md:text-[15px]">{g.title}</p>
-          <p className="mt-0.5 text-[12px] text-muted">Filed on {fmtDate(g.filedAt)}</p>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <p className="min-w-0 truncate text-[12px] text-muted">Filed on {fmtDate(g.filedAt)}</p>
+            <StatusStamp status={g.status} className="ml-auto shrink-0 px-1.5 py-0.5 text-[9px] tracking-[0.08em] md:px-3 md:py-1 md:text-[11px] md:tracking-[0.16em]" />
+          </div>
         </div>
       </a>
       {g.location && (g.location.address || g.location.coords) && (

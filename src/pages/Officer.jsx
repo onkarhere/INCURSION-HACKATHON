@@ -2,7 +2,11 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Briefcase, AlertTriangle, ShieldCheck, Hourglass, Check, Clock, Upload, CalendarDays, Building2, User, FileText, ShieldAlert, FastForward } from 'lucide-react'
 import { useApp, fmtDate, timeAgo, slaInfo, derive } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { StatusBadge, SectionLabel, ImageSlot } from '../components/ui.jsx'
+import { StatusBadge, SectionLabel, ImageSlot, FieldError } from '../components/ui.jsx'
+import {
+  ACCEPT_ATTR, LIMITS, useActionGuard, checkFiles, cleanInput, cleanLine, looksUnsafe,
+  validateOfficerName, validateRemark,
+} from '../security.js'
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -64,29 +68,46 @@ function CasePanel({ g, onBack }) {
   const [remark, setRemark] = useState('')
   const [proof, setProof] = useState('')
   const [flash, setFlash] = useState('')
+  const [fileError, setFileError] = useState('')
+  const [busy, run] = useActionGuard()
   const fileRef = useRef(null)
+  const officerErr = validateOfficerName(officer)
+  const noteErr = note.trim() && looksUnsafe(note) ? 'Remove links or code from the action note.' : ''
+  const remarkErr = validateRemark(remark)
 
   const say = (msg) => {
     setFlash(msg)
     setTimeout(() => setFlash(''), 2200)
   }
 
-  const assign = () => {
-    dispatch({ type: 'OFFICER_ASSIGN', payload: { id: g.id, officer: officer.trim() } })
-    say('Case assigned. The SLA clock is running.')
-  }
-  const saveAction = () => {
-    if (!note.trim() && !evidence.trim()) return
-    dispatch({ type: 'OFFICER_ACT', payload: { id: g.id, note, evidenceName: evidence.trim() } })
-    setNote('')
-    setEvidence('')
-    say('Action saved to the case history.')
-  }
-  const claimResolved = () => {
-    if (remark.trim().length < 8) return
-    dispatch({ type: 'OFFICER_RESOLVE', payload: { id: g.id, remark, evidenceName: proof.trim() } })
-    say('Closure claim submitted. The citizen must now verify it.')
-  }
+  const assign = () =>
+    run(() => {
+      if (validateOfficerName(officer)) return false
+      dispatch({ type: 'OFFICER_ASSIGN', payload: { id: g.id, officer: cleanLine(officer) } })
+      say('Case assigned. The SLA clock is running.')
+      return true
+    })
+  const saveAction = () =>
+    run(() => {
+      if (!note.trim() && !evidence.trim()) return false
+      if (looksUnsafe(note)) return false
+      dispatch({
+        type: 'OFFICER_ACT',
+        payload: { id: g.id, note: cleanInput(note).trim(), evidenceName: cleanLine(evidence) },
+      })
+      setNote('')
+      setEvidence('')
+      setFileError('')
+      say('Action saved to the case history.')
+      return true
+    })
+  const claimResolved = () =>
+    run(() => {
+      if (validateRemark(remark)) return false
+      dispatch({ type: 'OFFICER_RESOLVE', payload: { id: g.id, remark: cleanInput(remark).trim(), evidenceName: cleanLine(proof) } })
+      say('Closure claim submitted. The citizen must now verify it.')
+      return true
+    })
 
   const canAct = ['assigned', 'in_progress', 'disputed'].includes(g.status)
   const active = g.status !== 'verified'
@@ -147,9 +168,22 @@ function CasePanel({ g, onBack }) {
           <p className="text-[15px] font-bold text-ink">Assign this case</p>
           <p className="mt-1 text-[13px] text-muted">Record the responsible officer. The SLA clock starts now.</p>
           <label htmlFor="assign-officer" className="mt-4 block text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Officer name</label>
-          <input id="assign-officer" value={officer} onChange={(e) => setOfficer(e.target.value)} className="mt-1.5 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-          <button onClick={assign} disabled={!officer.trim()} className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-brandink transition hover:opacity-90 disabled:opacity-40 sm:w-auto">
-            Assign &amp; start SLA <ArrowRight className="h-4 w-4" />
+          <input
+            id="assign-officer"
+            value={officer}
+            onChange={(e) => setOfficer(cleanInput(e.target.value).slice(0, LIMITS.name))}
+            maxLength={LIMITS.name}
+            aria-invalid={!!officerErr}
+            className="mt-1.5 w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
+          />
+          {officer.trim().length > 0 && <FieldError>{officerErr}</FieldError>}
+          <button
+            onClick={assign}
+            disabled={busy || !officer.trim() || !!officerErr}
+            aria-busy={busy}
+            className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-brandink transition hover:opacity-90 disabled:opacity-40 sm:w-auto"
+          >
+            {busy ? 'Assigning...' : 'Assign & start SLA'} {!busy && <ArrowRight className="h-4 w-4" />}
           </button>
         </div>
       )}
@@ -161,21 +195,52 @@ function CasePanel({ g, onBack }) {
             <p className="mt-1 text-[13px] text-muted">Every update is logged with the officer name and time.</p>
             <textarea
               value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 300))}
+              onChange={(e) => setNote(cleanInput(e.target.value).slice(0, LIMITS.note))}
+              maxLength={LIMITS.note}
               rows={3}
               placeholder="What did you do on site?"
               aria-label="Action note"
               className="mt-3 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
             />
+            {note.length > 0 && <FieldError>{noteErr}</FieldError>}
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <input value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Evidence file name (optional)" aria-label="Evidence file name" className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2.5 text-base text-ink outline-none focus:border-clay sm:text-sm" />
+              <input
+                value={evidence}
+                onChange={(e) => setEvidence(cleanInput(e.target.value).slice(0, 80))}
+                maxLength={80}
+                placeholder="Evidence file name (optional)"
+                aria-label="Evidence file name"
+                className="min-w-0 flex-1 rounded-full border border-line bg-bg px-4 py-2.5 text-base text-ink outline-none focus:border-clay sm:text-sm"
+              />
               <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink hover:border-clay">
                 <Upload className="h-4 w-4" /> Attach
               </button>
-              <input ref={fileRef} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) setEvidence(f.name); e.target.value = '' }} />
+              <input
+                ref={fileRef}
+                type="file"
+                accept={ACCEPT_ATTR}
+                aria-label="Attach evidence file"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f) {
+                    const { accepted, errors } = checkFiles([f], 1)
+                    setFileError(errors[0] || '')
+                    if (accepted[0]) setEvidence(cleanLine(accepted[0].name).slice(0, 80))
+                  }
+                  e.target.value = ''
+                }}
+              />
             </div>
-            <button onClick={saveAction} disabled={!note.trim() && !evidence.trim()} className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-brandink transition hover:opacity-90 disabled:opacity-40 sm:w-auto">
-              Save action update
+            <p className="mt-1.5 text-[11px] text-muted">JPG, PNG, PDF or MP4 · up to 5 MB</p>
+            <FieldError>{fileError}</FieldError>
+            <button
+              onClick={saveAction}
+              disabled={busy || (!note.trim() && !evidence.trim()) || !!noteErr}
+              aria-busy={busy}
+              className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-brandink transition hover:opacity-90 disabled:opacity-40 sm:w-auto"
+            >
+              {busy ? 'Saving...' : 'Save action update'}
             </button>
           </div>
 
@@ -187,15 +252,29 @@ function CasePanel({ g, onBack }) {
             )}
             <textarea
               value={remark}
-              onChange={(e) => setRemark(e.target.value.slice(0, 300))}
+              onChange={(e) => setRemark(cleanInput(e.target.value).slice(0, LIMITS.remarkMax))}
+              maxLength={LIMITS.remarkMax}
               rows={2}
               placeholder="Closure remark for the citizen (at least 8 characters)"
               aria-label="Closure remark"
               className="mt-3 w-full resize-none rounded-2xl border border-line bg-surface px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
             />
-            <input value={proof} onChange={(e) => setProof(e.target.value)} placeholder="Proof photo file name (optional)" aria-label="Proof file name" className="mt-2 w-full rounded-full border border-line bg-surface px-4 py-2.5 text-base text-ink outline-none focus:border-clay sm:text-sm" />
-            <button onClick={claimResolved} disabled={remark.trim().length < 8} className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#f0c79d] px-6 text-sm font-semibold text-[#4a2a12] transition hover:bg-[#eab984] disabled:opacity-40 sm:w-auto">
-              <ShieldCheck className="h-4 w-4" /> Submit closure claim
+            {remark.length > 0 && <FieldError>{remarkErr}</FieldError>}
+            <input
+              value={proof}
+              onChange={(e) => setProof(cleanInput(e.target.value).slice(0, 80))}
+              maxLength={80}
+              placeholder="Proof photo file name (optional)"
+              aria-label="Proof file name"
+              className="mt-2 w-full rounded-full border border-line bg-surface px-4 py-2.5 text-base text-ink outline-none focus:border-clay sm:text-sm"
+            />
+            <button
+              onClick={claimResolved}
+              disabled={busy || !!remarkErr}
+              aria-busy={busy}
+              className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#f0c79d] px-6 text-sm font-semibold text-[#4a2a12] transition hover:bg-[#eab984] disabled:opacity-40 sm:w-auto"
+            >
+              <ShieldCheck className="h-4 w-4" /> {busy ? 'Submitting...' : 'Submit closure claim'}
             </button>
             <p className="mt-2 text-[11.5px] text-muted">Silence is never approval. No citizen reply keeps this case unverified.</p>
           </div>
@@ -266,7 +345,8 @@ function CasePanel({ g, onBack }) {
 }
 
 export default function Officer({ id }) {
-  const { state } = useApp()
+  const { state, dispatch } = useApp()
+  const isOfficer = state.user.role === 'officer'
   const d = derive(state)
   const [filter, setFilter] = useState('all')
   const cases = sortForOfficer(state.grievances)
@@ -293,15 +373,51 @@ export default function Officer({ id }) {
           <h1 className="font-serif text-[30px] font-semibold leading-[1.08] tracking-tight text-ink md:text-[38px] lg:text-[44px]">Cases that need action.</h1>
           <p className="mt-2 max-w-[520px] text-[14px] leading-relaxed text-muted lg:text-[15px]">Manage assigned cases, record actions and evidence, and submit closure claims for citizen verification.</p>
         </div>
-        <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-2 pl-2 pr-4 shadow-card">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-brand font-serif text-sm font-bold text-brandink">RS</span>
-          <div className="leading-tight">
-            <p className="text-[13px] font-semibold text-ink">Rahul Sharma</p>
-            <p className="text-[11px] text-muted">Pune Municipal Corp.</p>
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-3 rounded-full border border-line bg-surface py-2 pl-2 pr-4 shadow-card">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-brand font-serif text-sm font-bold text-brandink">RS</span>
+            <div className="leading-tight">
+              <p className="text-[13px] font-semibold text-ink">Rahul Sharma</p>
+              <p className="text-[11px] text-muted">Pune Municipal Corp.</p>
+            </div>
           </div>
+          {isOfficer ? (
+            <button
+              type="button"
+              onClick={() => {
+                dispatch({ type: 'SET_ROLE', role: 'citizen' })
+                navigate('')
+              }}
+              className="text-[11.5px] font-medium text-muted hover:text-ink"
+            >
+              Exit officer mode
+            </button>
+          ) : (
+            <span className="text-[11.5px] font-medium text-muted">Officer role required</span>
+          )}
         </div>
       </div>
 
+      {!isOfficer ? (
+        <div className="mt-7 flex min-h-[340px] flex-col items-center justify-center rounded-[28px] border border-line bg-surface px-6 py-12 text-center shadow-card">
+          <span className="grid h-14 w-14 place-items-center rounded-full bg-surface2 text-clay">
+            <ShieldAlert className="h-6 w-6" />
+          </span>
+          <p className="mt-4 font-serif text-2xl font-semibold text-ink">Officer access only</p>
+          <p className="mt-1 max-w-[400px] text-[13.5px] leading-relaxed text-muted">
+            This workspace is for department officers. Assigning cases, recording actions and submitting closure claims need the officer role. Citizens cannot change case records here.
+          </p>
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'SET_ROLE', role: 'officer' })}
+            className="mt-5 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-brandink transition hover:opacity-90"
+          >
+            Enter demo officer mode <ArrowRight className="h-4 w-4" />
+          </button>
+          <p className="mt-3 text-[11.5px] text-muted">Demo role switch · no real staff account is used</p>
+        </div>
+      ) : (
+        <>
       <div className={(sel ? 'hidden md:grid ' : 'grid ') + 'mt-6 grid-cols-2 gap-3 md:mt-7 lg:grid-cols-4 lg:gap-4'}>
         <Kpi icon={Briefcase} value={d.active} label="Open cases" tone="clay" hint="Filed, assigned, in progress or disputed" />
         <Kpi icon={AlertTriangle} value={overdue} label="SLA overdue" tone={overdue ? 'danger' : 'sage'} hint="Open cases past the deadline" />
@@ -373,6 +489,8 @@ export default function Officer({ id }) {
           )}
         </section>
       </div>
+        </>
+      )}
 
       <p className="mt-5 text-center text-[11.5px] text-muted md:hidden">
         Looking for citizen pages? <a href="#/track" className="font-semibold text-clay">Open Track</a>

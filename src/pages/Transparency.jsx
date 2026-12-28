@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BarChart3, ArrowRight, TrendingUp, Clock, ShieldCheck, ShieldAlert, RotateCcw, Users } from 'lucide-react'
 import { useApp, derive } from '../store.jsx'
-import { Donut, TrendChart, SectionLabel } from '../components/ui.jsx'
+import { Donut, TrendChart, SectionLabel, CountUp, ScoreBar } from '../components/ui.jsx'
 
 const TABS = ['Overview', 'Departments', 'Trends']
 
@@ -15,12 +15,12 @@ function DeptRow({ d, max = 100, rank }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p className="truncate text-sm font-semibold text-ink">{d.name}</p>
-          <p className="font-serif text-[17px] font-bold text-ink">{d.score}%</p>
+          <p className="font-serif text-[17px] font-bold text-ink">
+            <CountUp value={d.score} suffix="%" duration={1.1} />
+          </p>
         </div>
         <div className="mt-1.5 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface2">
-            <div className="h-full rounded-full bg-gradient-to-r from-[#e2b486] to-[#b06a2f] transition-all duration-700" style={{ width: (d.score / max) * 100 + '%' }} />
-          </div>
+          <ScoreBar value={d.score} max={max} />
           <span className="hidden w-40 truncate text-right text-[11px] text-muted sm:block">{d.full}</span>
         </div>
       </div>
@@ -136,7 +136,9 @@ export default function Transparency() {
               return (
                 <div key={s.label} className="rounded-[24px] border border-line bg-surface p-5 shadow-card">
                   <Icon className="h-5 w-5 text-clay" />
-                  <p className="mt-3 font-serif text-3xl font-bold text-ink">{s.value}</p>
+                  <p className="mt-3 font-serif text-3xl font-bold text-ink">
+                    <CountUp value={s.value} duration={1.2} />
+                  </p>
                   <p className="mt-1 text-[12.5px] leading-snug text-muted">{s.label}</p>
                 </div>
               )

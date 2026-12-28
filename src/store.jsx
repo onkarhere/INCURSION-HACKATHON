@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
+import { maskPhone, cleanLine } from './security.js'
 
 const KEY = 'the-loop-v1'
 
-const DEFAULT_USER = { signedIn: false, name: 'Onkar Mukewar', citizenId: 'C-78432', phone: '+91 98••• ••210' }
+const DEFAULT_USER = { signedIn: false, name: 'Onkar Mukewar', citizenId: 'C-78432', phone: '+91 98••• ••210', role: 'citizen' }
 
 function initialState() {
   return {
@@ -22,7 +23,10 @@ function load() {
     if (!raw) return initialState()
     const s = JSON.parse(raw)
     if (!s || !Array.isArray(s.grievances) || s.grievances.length === 0) return initialState()
-    return { ...initialState(), ...s }
+    const merged = { ...initialState(), ...s }
+    merged.user = { ...DEFAULT_USER, ...(merged.user || {}) }
+    if (!['citizen', 'officer'].includes(merged.user.role)) merged.user.role = 'citizen'
+    return merged
   } catch {
     return initialState()
   }
@@ -49,6 +53,8 @@ function reducer(state, action) {
   switch (action.type) {
     case 'FILE': {
       const { categoryId, description, evidence, title } = action.payload
+      // Only the citizen role can file a grievance.
+      if (state.user.role === 'officer') return state
       const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[5]
       const dept = cat.dept
       const officer = OFFICERS[dept]
@@ -125,6 +131,7 @@ function reducer(state, action) {
       }
     }
     case 'OFFICER_ASSIGN': {
+      if (state.user.role !== 'officer') return state
       const { id, officer } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'filed') return state
@@ -139,6 +146,7 @@ function reducer(state, action) {
       return { ...state, grievances: state.grievances.map((x) => (x.id === id ? updated : x)) }
     }
     case 'OFFICER_ACT': {
+      if (state.user.role !== 'officer') return state
       const { id, note, evidenceName } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || !['assigned', 'in_progress', 'disputed'].includes(g.status)) return state
@@ -157,6 +165,7 @@ function reducer(state, action) {
       return { ...state, grievances: state.grievances.map((x) => (x.id === id ? updated : x)) }
     }
     case 'OFFICER_RESOLVE': {
+      if (state.user.role !== 'officer') return state
       const { id, remark, evidenceName } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || !['assigned', 'in_progress', 'disputed'].includes(g.status)) return state
@@ -183,6 +192,8 @@ function reducer(state, action) {
       }
     }
     case 'VERIFY': {
+      // Only the citizen role can confirm a closure.
+      if (state.user.role === 'officer') return state
       const { id, note, rating } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'resolved') return state
@@ -202,6 +213,7 @@ function reducer(state, action) {
       }
     }
     case 'DISPUTE': {
+      if (state.user.role === 'officer') return state
       const { id, reason } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'resolved') return state
@@ -225,10 +237,17 @@ function reducer(state, action) {
     }
     case 'READ_NOTIFICATIONS':
       return { ...state, notifications: state.notifications.map((n) => ({ ...n, read: true })) }
-    case 'SIGN_IN':
-      return { ...state, user: { ...state.user, signedIn: true } }
+    case 'SIGN_IN': {
+      // Keep only what the UI needs. The phone number is stored masked.
+      const name = cleanLine(action.payload?.name).slice(0, 60) || state.user.name
+      const phone = maskPhone(action.payload?.phone) || state.user.phone
+      const role = action.payload?.role === 'officer' ? 'officer' : 'citizen'
+      return { ...state, user: { ...state.user, signedIn: true, name, phone, role } }
+    }
     case 'SIGN_OUT':
-      return { ...state, user: { ...state.user, signedIn: false } }
+      return { ...state, user: { ...state.user, signedIn: false, role: 'citizen' } }
+    case 'SET_ROLE':
+      return { ...state, user: { ...state.user, role: action.role === 'officer' ? 'officer' : 'citizen' } }
     case 'THEME':
       return { ...state, theme: action.theme }
     case 'RESET':

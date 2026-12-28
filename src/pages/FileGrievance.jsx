@@ -6,7 +6,11 @@ import {
 import { CATEGORIES, OFFICERS } from '../data.js'
 import { useApp, fmtDate } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { Btn } from '../components/ui.jsx'
+import { Btn, FieldError } from '../components/ui.jsx'
+import {
+  ACCEPT_ATTR, FILE_HINT, LIMITS, useActionGuard, checkFiles, cleanInput, cleanLine,
+  validateDescription, validateTitle, validateAddress,
+} from '../security.js'
 
 const STEP_LABELS = ['Details', 'Location', 'Evidence', 'Review', 'Submit']
 const ICONS = { water: Droplets, electricity: Zap, garbage: Trash2, traffic: Car, other: MoreHorizontal }
@@ -131,6 +135,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
             type="file"
             accept="image/*"
             capture="environment"
+            aria-label="Open device camera"
             className="hidden"
             onChange={(e) => {
               onFallbackFiles(e.target.files)
@@ -175,8 +180,9 @@ export default function FileGrievance() {
   const [cameraOpen, setCameraOpen] = useState(false)
   const [submitted, setSubmitted] = useState(null)
   const [copied, setCopied] = useState(false)
-  const [pending, setPending] = useState(false)
+  const [pending, run] = useActionGuard()
   const [error, setError] = useState('')
+  const [fileError, setFileError] = useState('')
   const fileRef = useRef(null)
   const idRef = useRef(0)
 
@@ -189,7 +195,7 @@ export default function FileGrievance() {
     const { size } = fileMeta(f)
     const entry = {
       id: 'ev-' + Date.now() + '-' + ++idRef.current,
-      name: f.name || 'file',
+      name: cleanLine(f.name).slice(0, 80) || 'file',
       size,
       source: f.source || 'upload',
       preview: preview || null,
@@ -197,18 +203,27 @@ export default function FileGrievance() {
     setEvidence((prev) => [...prev.slice(0, 3), entry])
   }
 
+  // Check type, size and count before a file is added to the list.
   const onFiles = (fileList, source = 'upload') => {
-    const files = Array.from(fileList || []).slice(0, 4 - evidence.length)
-    if (!files.length) return
-    files.forEach((f) => {
+    const list = Array.from(fileList || [])
+    if (!list.length) return
+    const slots = Math.max(0, LIMITS.files - evidence.length)
+    if (slots === 0) {
+      setFileError('You can attach up to 4 files.')
+      return
+    }
+    const { accepted, errors } = checkFiles(list, slots)
+    setFileError(errors.slice(0, 2).join(' '))
+    accepted.forEach((f) => {
+      const safeName = cleanLine(f.name).slice(0, 80) || 'file'
       const isImage = f.type.startsWith('image/')
-      addEvidence({ name: f.name, size: f.size, source }, null)
+      addEvidence({ name: safeName, size: f.size, source }, null)
       if (isImage && f.size < 2500000) {
         const reader = new FileReader()
         reader.onload = () => {
+          if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) return
           setEvidence((prev) => {
-            const last = prev[prev.length - 1]
-            const target = prev.find((e) => e.name === f.name && !e.preview) || last
+            const target = prev.find((e) => e.name === safeName && !e.preview) || prev[prev.length - 1]
             return target ? prev.map((e) => (e.id === target.id ? { ...e, preview: reader.result } : e)) : prev
           })
         }
@@ -254,36 +269,66 @@ export default function FileGrievance() {
   }
 
   const locationPayload = () => ({
-    address: address.trim(),
-    landmark: landmark.trim(),
-    city: city.trim() || 'Pune',
+    address: cleanLine(address),
+    landmark: cleanLine(landmark),
+    city: cleanLine(city) || 'Pune',
     coords: coords ? { lat: coords.lat, lng: coords.lng } : null,
   })
 
-  const handleSubmit = () => {
-    if (state.grievances.length >= 120) {
-      setError('Prototype storage is full. Reset demo data from the footer to file more.')
-      return
-    }
-    let id
-    do {
-      id = 'GR-2026-' + Math.floor(10000 + Math.random() * 89999)
-    } while (state.grievances.some((g) => g.id === id))
-    dispatch({
-      type: 'FILE',
-      payload: {
-        id,
-        categoryId,
-        description: description.trim(),
-        title: title.trim(),
-        location: locationPayload(),
-        evidence: evidence.map(({ name, size, source }) => ({ name, size, source })),
-      },
+  // Validate once more before saving. One tap only: the guard ignores repeat clicks.
+  const handleSubmit = () =>
+    run(() => {
+      setError('')
+      if (state.grievances.length >= 120) {
+        setError('Prototype storage is full. Reset demo data from the footer to file more.')
+        return false
+      }
+      if (!categoryId) {
+        setError('Pick a category before you submit.')
+        setStep(0)
+        return false
+      }
+      const descErr = validateDescription(description)
+      if (descErr) {
+        setError(descErr)
+        setStep(0)
+        return false
+      }
+      const titleErr = validateTitle(title)
+      if (titleErr) {
+        setError(titleErr)
+        setStep(3)
+        return false
+      }
+      if (address.trim() && validateAddress(address)) {
+        setError(validateAddress(address))
+        setStep(1)
+        return false
+      }
+      if (!hasPlace) {
+        setError('Add an address or share your location to continue.')
+        setStep(1)
+        return false
+      }
+      let id
+      do {
+        id = 'GR-2026-' + Math.floor(10000 + Math.random() * 89999)
+      } while (state.grievances.some((g) => g.id === id))
+      dispatch({
+        type: 'FILE',
+        payload: {
+          id,
+          categoryId,
+          description: cleanInput(description).trim(),
+          title: cleanLine(title),
+          location: locationPayload(),
+          evidence: evidence.map(({ name, size, source }) => ({ name, size, source })),
+        },
+      })
+      setSubmitted(id)
+      setStep(4)
+      return true
     })
-    setSubmitted(id)
-    setStep(4)
-    setPending(false)
-  }
 
   const back = () => {
     if (step === 0) {
@@ -453,7 +498,8 @@ export default function FileGrievance() {
           <div className="relative mt-5 rounded-[22px] border border-line bg-bg focus-within:border-clay">
             <textarea
               value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+              onChange={(e) => setDescription(cleanInput(e.target.value).slice(0, LIMITS.descriptionMax))}
+              maxLength={LIMITS.descriptionMax}
               rows={4}
               placeholder="Describe your issue..."
               aria-label="Describe your issue"
@@ -461,7 +507,7 @@ export default function FileGrievance() {
             />
             <span className="pointer-events-none absolute bottom-3 right-4 text-[12px] text-muted">{description.length}/500</span>
           </div>
-          {description.length > 0 && description.trim().length < 10 && <p className="mt-2 text-xs text-danger">Add a few more words (at least 10 characters).</p>}
+          {description.length > 0 && <FieldError>{validateDescription(description)}</FieldError>}
           {categoryId && (
             <p className="mt-3 flex items-center gap-2 text-xs text-muted">
               <Building2 className="h-3.5 w-3.5" /> Goes to {cat.dept} · {cat.slaDays}-day SLA
@@ -516,11 +562,13 @@ export default function FileGrievance() {
               <textarea
                 id="addr"
                 value={address}
-                onChange={(e) => setAddress(e.target.value.slice(0, 200))}
+                onChange={(e) => setAddress(cleanInput(e.target.value).slice(0, LIMITS.addressMax))}
+                maxLength={LIMITS.addressMax}
                 rows={3}
                 placeholder="e.g. Market Junction, Ward 12 Main Road"
                 className="mt-1.5 w-full resize-none rounded-[20px] border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
               />
+              {address.trim().length > 0 && <FieldError>{validateAddress(address)}</FieldError>}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -528,7 +576,8 @@ export default function FileGrievance() {
                 <input
                   id="landmark"
                   value={landmark}
-                  onChange={(e) => setLandmark(e.target.value.slice(0, 80))}
+                  onChange={(e) => setLandmark(cleanInput(e.target.value).slice(0, LIMITS.landmark))}
+                  maxLength={LIMITS.landmark}
                   placeholder="Near SBI ATM"
                   className="mt-1.5 h-12 w-full rounded-[18px] border border-line bg-bg px-4 text-base text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
                 />
@@ -538,7 +587,8 @@ export default function FileGrievance() {
                 <input
                   id="city"
                   value={city}
-                  onChange={(e) => setCity(e.target.value.slice(0, 40))}
+                  onChange={(e) => setCity(cleanInput(e.target.value).replace(/[^\p{L} .'-]/gu, '').slice(0, LIMITS.city))}
+                  maxLength={LIMITS.city}
                   placeholder="Pune"
                   className="mt-1.5 h-12 w-full rounded-[18px] border border-line bg-bg px-4 text-base text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
                 />
@@ -563,7 +613,7 @@ export default function FileGrievance() {
               <CloudUpload className="h-9 w-9 text-ink lg:h-8 lg:w-8" strokeWidth={1.6} />
               <span>
                 <span className="block text-[15px] font-semibold text-ink">Upload files</span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted">JPG, PNG, PDF or MP4 · up to 4 files</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted">{FILE_HINT}</span>
               </span>
             </button>
 
@@ -579,7 +629,8 @@ export default function FileGrievance() {
               </span>
             </button>
           </div>
-          <input ref={fileRef} type="file" accept="image/*,video/*,.pdf" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+          <input ref={fileRef} type="file" accept={ACCEPT_ATTR} multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+          <FieldError>{fileError}</FieldError>
 
           {evidence.length > 0 && (
             <ul className="mt-4 space-y-2">
@@ -614,12 +665,14 @@ export default function FileGrievance() {
               <input
                 id="title"
                 value={title}
-                onChange={(e) => setTitle(e.target.value.slice(0, 70))}
+                onChange={(e) => { setTitle(cleanInput(e.target.value).slice(0, LIMITS.title)); setError('') }}
+                maxLength={LIMITS.title}
                 placeholder={cat.label + ' Issue'}
                 className="mt-1.5 w-full rounded-xl border border-line bg-surface px-3 py-3 text-base font-semibold text-ink outline-none focus:border-clay md:text-[15px]"
               />
             </div>
             <div className="grid grid-cols-2 gap-4 text-sm">
+              <FieldError>{validateTitle(title)}</FieldError>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Category</p>
                 <p className="mt-1 font-medium text-ink">{cat.label}</p>
@@ -681,7 +734,7 @@ export default function FileGrievance() {
           </Btn>
         )}
         {step === 3 && (
-          <Btn variant="dark" onClick={handleSubmit} disabled={pending} className="flex-1 lg:flex-none lg:min-w-[240px]">
+          <Btn variant="dark" onClick={handleSubmit} disabled={pending} aria-busy={pending} className="flex-1 lg:flex-none lg:min-w-[240px]">
             {pending ? 'Submitting...' : 'Submit Grievance'} {!pending && <ArrowRight className="h-4 w-4" />}
           </Btn>
         )}

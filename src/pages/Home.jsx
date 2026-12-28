@@ -1,7 +1,8 @@
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { Badge, StatusBadge, SectionLabel, Logo } from '../components/ui.jsx'
+import { Badge, StatusStamp, SectionLabel, Logo } from '../components/ui.jsx'
 
 const STEPS = [
   { n: '1. Report', d: 'File a grievance and get a unique tracking ID.', icon: FileText, bg: '#f5e3d1', fg: '#5a3418' },
@@ -12,11 +13,56 @@ const STEPS = [
 ]
 
 const STATS = [
-  { value: '94%', label: 'Verified Closures', icon: Check, tone: 'sage' },
-  { value: '12 min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
-  { value: '98%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
-  { value: '16', label: 'Departments Online', icon: Landmark, tone: 'clay' },
+  { value: 94, suffix: '%', label: 'Verified Closures', icon: Check, tone: 'sage' },
+  { value: 12, suffix: ' min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
+  { value: 98, suffix: '%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
+  { value: 16, suffix: '', label: 'Departments Online', icon: Landmark, tone: 'clay' },
 ]
+
+function StatsCounter({ value, suffix = '', duration = 1.5, className = '' }) {
+  const ref = useRef(null)
+  const [display, setDisplay] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? value : 0,
+  )
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setDisplay(value)
+      return
+    }
+    let raf = 0
+    let start = 0
+    const tick = (now) => {
+      if (!start) start = now
+      const t = Math.min((now - start) / (duration * 1000), 1)
+      setDisplay(value * (1 - Math.pow(1 - t, 3)))
+      if (t < 1) raf = requestAnimationFrame(tick)
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect()
+          raf = requestAnimationFrame(tick)
+        }
+      },
+      { rootMargin: '0px 0px -80px 0px' },
+    )
+    io.observe(el)
+    return () => {
+      io.disconnect()
+      cancelAnimationFrame(raf)
+    }
+  }, [value, duration])
+
+  return (
+    <span ref={ref} className={'tabular-nums ' + className}>
+      {Math.round(display)}
+      {suffix}
+    </span>
+  )
+}
 
 function activitySub(g) {
   if (g.status === 'verified') return 'Verified by Citizen'
@@ -36,12 +82,12 @@ function ActivityRow({ g, mobile = false }) {
         <p className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">{g.title}</p>
         <p className="truncate text-[12px] text-muted sm:text-[13px]">{activitySub(g)}</p>
       </div>
-      <div className="hidden sm:block">
-        <StatusBadge status={g.status} />
+      <div className="hidden shrink-0 sm:block">
+        <StatusStamp status={g.status} />
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-1 sm:w-14 sm:gap-0 sm:text-[13px]">
+      <div className="flex shrink-0 flex-col items-end gap-1 sm:gap-1.5 sm:text-[13px]">
         <span className="text-[11px] text-muted">{timeAgo(g.lastUpdateAt)}</span>
-        <StatusBadge status={g.status} short className="px-2 py-0.5 text-[10px] sm:hidden" />
+        <StatusStamp status={g.status} className="px-2 py-0.5 text-[9.5px] tracking-[0.12em] sm:hidden" />
       </div>
     </a>
   )
@@ -69,7 +115,7 @@ export default function Home({ onLogin }) {
         <div className="absolute right-[-30px] top-[96px] h-[300px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
           <img src="/img/hero-building.jpg" alt="" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
         </div>
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg dark:from-[#1b1411]/95 dark:via-[#1b1411]/55 dark:to-bg" />
 
         <div className="relative flex items-center justify-between px-5 pt-5">
           <Logo />
@@ -103,14 +149,45 @@ export default function Home({ onLogin }) {
                 <span className={'mb-2 grid h-8 w-8 place-items-center rounded-full ' + iconBg}>
                   <Icon className="h-4 w-4" strokeWidth={2.4} />
                 </span>
-                <span className="font-serif text-[22px] font-bold leading-none text-ink">{s.value}</span>
+                <span className="font-serif text-[22px] font-bold leading-none text-ink">
+                  <StatsCounter value={s.value} suffix={s.suffix} />
+                </span>
                 <span className="mt-1.5 text-[11px] leading-tight text-muted">{s.label}</span>
               </div>
             )
           })}
         </div>
 
-        <div className="relative mx-4 mt-4 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
+        <div className="relative mx-4 mt-7">
+          <SectionLabel>How it works</SectionLabel>
+          <h2 className="mt-3 font-serif text-[24px] font-semibold leading-[1.12] text-ink">
+            One Platform.
+            <br />
+            One Lifecycle.
+          </h2>
+          <p className="mt-2 max-w-[300px] text-[13px] leading-relaxed text-muted">A transparent journey, from complaint to verified resolution.</p>
+          <div className="mt-4 grid grid-cols-2 gap-2.5">
+            {STEPS.map((s, i) => {
+              const Icon = s.icon
+              const last = i === STEPS.length - 1
+              return (
+                <div
+                  key={s.n}
+                  className={'rounded-2xl p-4 ' + (last ? 'col-span-2 flex items-center gap-4' : 'flex min-h-[128px] flex-col justify-between')}
+                  style={{ background: s.bg }}
+                >
+                  <Icon className="h-6 w-6 shrink-0" style={{ color: s.fg }} strokeWidth={1.8} />
+                  <div className={last ? 'min-w-0' : 'mt-4'}>
+                    <p className="text-[14px] font-bold" style={{ color: '#2e1b12' }}>{s.n}</p>
+                    <p className="mt-0.5 text-[11.5px] leading-snug text-[#4c3628]">{s.d}</p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="relative mx-4 mt-7 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
           <div className="flex items-center justify-between py-2">
             <span className="text-[15px] font-semibold text-ink">Recent Activity</span>
             <a href="#/track" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">
@@ -180,7 +257,9 @@ export default function Home({ onLogin }) {
                     <Icon className="h-[18px] w-[18px] lg:h-5 lg:w-5" strokeWidth={2.2} />
                   </span>
                   <div>
-                    <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">{s.value}</p>
+                    <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">
+                      <StatsCounter value={s.value} suffix={s.suffix} />
+                    </p>
                     <p className="mt-1.5 text-[12px] leading-tight text-muted lg:text-[13px]">{s.label}</p>
                   </div>
                 </div>

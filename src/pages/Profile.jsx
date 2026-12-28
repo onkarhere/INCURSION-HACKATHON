@@ -60,6 +60,10 @@ export default function Profile({ onLogin }) {
           <div className="p-5 md:p-5 lg:p-6">
             <h1 className="font-serif text-[27px] font-semibold leading-tight text-ink lg:text-[30px]">{user.name}</h1>
             <p className="mt-0.5 text-[14px] text-muted">Citizen ID: {user.citizenId}</p>
+            {user.phone && <p className="mt-0.5 text-[13px] text-muted">Mobile: {user.phone}</p>}
+            <p className="mt-1.5 inline-flex items-center rounded-full bg-surface2 px-2.5 py-1 text-[11px] font-semibold text-muted">
+              {user.role === 'officer' ? 'Officer role (demo)' : 'Citizen role'}
+            </p>
             {!user.signedIn && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
                 <p className="text-[13px] text-muted">Demo citizen profile.</p>

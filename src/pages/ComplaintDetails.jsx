@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, User, Building2, Clock, Check, ShieldCheck, ShieldAlert, Star, FastForward, FileText, MapPin, RotateCcw } from 'lucide-react'
 import { useApp, fmtDate, fmtTime } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { Sheet } from '../components/ui.jsx'
+import { Sheet, FieldError } from '../components/ui.jsx'
+import { LIMITS, cleanInput, validateReason, useActionGuard } from '../security.js'
 
 const PRIORITY_STYLE = {
   High: { bg: '#d65a3c', fg: '#fff', label: 'High Priority' },
@@ -15,15 +16,18 @@ function VerifySheet({ g, open, onClose }) {
   const [rating, setRating] = useState(5)
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
+  const [busy, run] = useActionGuard()
 
-  const confirm = () => {
-    dispatch({ type: 'VERIFY', payload: { id: g.id, note: note.trim(), rating } })
-    setDone(true)
-    setTimeout(() => {
-      setDone(false)
-      onClose()
-    }, 1400)
-  }
+  const confirm = () =>
+    run(() => {
+      dispatch({ type: 'VERIFY', payload: { id: g.id, note: cleanInput(note).trim(), rating } })
+      setDone(true)
+      setTimeout(() => {
+        setDone(false)
+        onClose()
+      }, 1400)
+      return true
+    })
 
   return (
     <Sheet open={open} onClose={onClose} title="Confirm the fix">
@@ -53,12 +57,18 @@ function VerifySheet({ g, open, onClose }) {
             id="verify-note"
             rows={3}
             value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, 240))}
+            maxLength={LIMITS.reasonMax}
+            onChange={(e) => setNote(cleanInput(e.target.value).slice(0, LIMITS.reasonMax))}
             placeholder="What was fixed?"
             className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
           />
-          <button onClick={confirm} className="mt-5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-sage px-6 text-sm font-semibold text-white transition hover:opacity-90">
-            <ShieldCheck className="h-4 w-4" /> Confirm &amp; Verify Resolution
+          <button
+            onClick={confirm}
+            disabled={busy || done}
+            aria-busy={busy}
+            className="mt-5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-sage px-6 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+          >
+            <ShieldCheck className="h-4 w-4" /> {busy ? 'Confirming...' : 'Confirm & Verify Resolution'}
           </button>
         </>
       )}
@@ -70,16 +80,21 @@ function DisputeSheet({ g, open, onClose }) {
   const { dispatch } = useApp()
   const [reason, setReason] = useState('')
   const [done, setDone] = useState(false)
+  const [busy, run] = useActionGuard()
   const quick = ['Work is not done', 'Only partially fixed', 'Problem has returned']
+  const reasonErr = validateReason(reason)
 
-  const confirm = () => {
-    dispatch({ type: 'DISPUTE', payload: { id: g.id, reason: reason.trim() } })
-    setDone(true)
-    setTimeout(() => {
-      setDone(false)
-      onClose()
-    }, 1400)
-  }
+  const confirm = () =>
+    run(() => {
+      if (validateReason(reason)) return false
+      dispatch({ type: 'DISPUTE', payload: { id: g.id, reason: cleanInput(reason).trim() } })
+      setDone(true)
+      setTimeout(() => {
+        setDone(false)
+        onClose()
+      }, 1400)
+      return true
+    })
 
   return (
     <Sheet open={open} onClose={onClose} title="Dispute this closure">
@@ -108,16 +123,19 @@ function DisputeSheet({ g, open, onClose }) {
             id="dispute-reason"
             rows={3}
             value={reason}
-            onChange={(e) => setReason(e.target.value.slice(0, 240))}
+            maxLength={LIMITS.reasonMax}
+            onChange={(e) => setReason(cleanInput(e.target.value).slice(0, LIMITS.reasonMax))}
             placeholder="Tell the review officer what is still wrong..."
             className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
           />
+          {reason.length > 0 && <FieldError>{reasonErr}</FieldError>}
           <button
             onClick={confirm}
-            disabled={reason.trim().length < 5}
+            disabled={busy || done || !!reasonErr}
+            aria-busy={busy}
             className="mt-5 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-danger px-6 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
           >
-            <ShieldAlert className="h-4 w-4" /> Reopen Case
+            <ShieldAlert className="h-4 w-4" /> {busy ? 'Reopening...' : 'Reopen Case'}
           </button>
           <p className="mt-3 text-center text-xs text-muted">Silence is never approval. No reply keeps the case unverified.</p>
         </>
@@ -131,6 +149,8 @@ export default function ComplaintDetails({ id }) {
   const g = state.grievances.find((x) => x.id.toUpperCase() === (id || '').toUpperCase())
   const [sheet, setSheet] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  // Only the citizen role can confirm or dispute a closure.
+  const isOfficer = state.user.role === 'officer'
 
   if (!g) {
     return (
@@ -267,14 +287,20 @@ export default function ComplaintDetails({ id }) {
                   <span className="font-semibold text-[#f7ece1]">Officer’s claim:</span> {g.resolution?.remark || 'Work completed.'}
                 </p>
                 <p className="mt-1 text-[12px] text-[#a8968a]">Claimed on {fmtDate(g.resolution?.claimedAt || g.lastUpdateAt)}. The case stays unverified until you respond.</p>
-                <div className="mt-4 grid gap-2.5 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
-                  <button onClick={() => setSheet('verify')} className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-[#58b07f] px-5 text-sm font-bold text-[#0e1a12] transition hover:opacity-90">
-                    <Check className="h-4 w-4" strokeWidth={3} /> Yes, it’s fixed
-                  </button>
-                  <button onClick={() => setSheet('dispute')} className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-[#e0675a]/60 bg-transparent px-5 text-sm font-bold text-[#f08b7f] transition hover:bg-[#e0675a] hover:text-white">
-                    <ShieldAlert className="h-4 w-4" /> No, still not fixed
-                  </button>
-                </div>
+                {isOfficer ? (
+                  <p className="mt-4 rounded-2xl border border-[#33281f] bg-[#1e1815] px-4 py-3 text-[12.5px] leading-relaxed text-[#a8968a]">
+                    Only the citizen can confirm or dispute this closure. Officer accounts cannot close a case.
+                  </p>
+                ) : (
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+                    <button onClick={() => setSheet('verify')} className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-[#58b07f] px-5 text-sm font-bold text-[#0e1a12] transition hover:opacity-90">
+                      <Check className="h-4 w-4" strokeWidth={3} /> Yes, it’s fixed
+                    </button>
+                    <button onClick={() => setSheet('dispute')} className="inline-flex min-h-[50px] items-center justify-center gap-2 rounded-full border border-[#e0675a]/60 bg-transparent px-5 text-sm font-bold text-[#f08b7f] transition hover:bg-[#e0675a] hover:text-white">
+                      <ShieldAlert className="h-4 w-4" /> No, still not fixed
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
