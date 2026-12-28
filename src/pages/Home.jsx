@@ -1,0 +1,257 @@
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight } from 'lucide-react'
+import { useApp, derive, timeAgo } from '../store.jsx'
+import { navigate } from '../App.jsx'
+import { Badge, StatusBadge, SectionLabel, Logo } from '../components/ui.jsx'
+
+const STEPS = [
+  { n: '1. Report', d: 'File a grievance and get a unique tracking ID.', icon: FileText, bg: '#f5e3d1', fg: '#5a3418' },
+  { n: '2. Assign', d: 'Department and officer are recorded; SLA starts.', icon: Users, bg: '#ece8fb', fg: '#3d3480' },
+  { n: '3. Act + Evidence', d: 'Officer records actions with supporting proof.', icon: Cog, bg: '#e2f1ea', fg: '#2c5f47' },
+  { n: '4. Verify', d: 'Citizen confirms or disputes the closure.', icon: ShieldCheck, bg: '#fbe6dd', fg: '#7a3a24' },
+  { n: '5. Resolved', d: 'Only when verified by the citizen.', icon: CheckCircle2, bg: '#e6f2dc', fg: '#3a6326' },
+]
+
+const STATS = [
+  { value: '94%', label: 'Verified Closures', icon: Check, tone: 'sage' },
+  { value: '12 min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
+  { value: '98%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
+  { value: '16', label: 'Departments Online', icon: Landmark, tone: 'clay' },
+]
+
+function activitySub(g) {
+  if (g.status === 'verified') return 'Verified by Citizen'
+  if (g.status === 'resolved') return 'Awaiting Citizen Verification'
+  if (g.status === 'in_progress') return g.events[g.events.length - 1]?.title === 'Officer Responded' ? 'Officer Responded' : 'Action in progress'
+  if (g.status === 'disputed') return 'Closure disputed by Citizen'
+  return 'Awaiting department assignment'
+}
+
+function ActivityRow({ g, mobile = false }) {
+  return (
+    <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
+      <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
+        <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">{g.title}</p>
+        <p className="truncate text-[12px] text-muted sm:text-[13px]">{activitySub(g)}</p>
+      </div>
+      <div className="hidden sm:block">
+        <StatusBadge status={g.status} />
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1 sm:w-14 sm:gap-0 sm:text-[13px]">
+        <span className="text-[11px] text-muted">{timeAgo(g.lastUpdateAt)}</span>
+        <StatusBadge status={g.status} short className="px-2 py-0.5 text-[10px] sm:hidden" />
+      </div>
+    </a>
+  )
+}
+
+function ActivityList({ items, mobile = false }) {
+  return (
+    <div className="divide-y divide-line">
+      {items.map((g) => (
+        <ActivityRow key={g.id} g={g} mobile={mobile} />
+      ))}
+    </div>
+  )
+}
+
+export default function Home({ onLogin }) {
+  const { state } = useApp()
+  const d = derive(state)
+  const recent = d.recent
+
+  return (
+    <>
+      {/* ---------------------------- MOBILE HOME ---------------------------- */}
+      <div className="relative overflow-hidden pb-6 md:hidden">
+        <div className="absolute right-[-30px] top-[96px] h-[300px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
+          <img src="/img/hero-building.jpg" alt="" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg" />
+
+        <div className="relative flex items-center justify-between px-5 pt-5">
+          <Logo />
+          <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
+            <Bell className="h-[22px] w-[22px]" />
+            {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
+          </a>
+        </div>
+
+        <div className="relative px-5 pt-8">
+          <h1 className="max-w-[290px] font-serif text-[34px] font-semibold leading-[1.08] tracking-tight text-ink">
+            A grievance isn’t closed until the citizen says it is.
+          </h1>
+          <p className="mt-4 max-w-[250px] text-[14px] leading-relaxed text-muted">Track every step. Verify every resolution. Restore public trust.</p>
+          <div className="mt-6 flex flex-col items-start gap-3">
+            <button onClick={() => navigate('file')} className="inline-flex items-center gap-3 rounded-full bg-brand px-7 py-3.5 text-[15px] font-semibold text-brandink">
+              File a Grievance <ArrowRight className="h-4 w-4" />
+            </button>
+            <button onClick={() => navigate('track')} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-7 py-3.5 text-[15px] font-semibold text-ink">
+              Track Complaint
+            </button>
+          </div>
+        </div>
+
+        <div className="relative mx-4 mt-8 grid grid-cols-3 rounded-[26px] border border-line bg-surface/90 px-2 py-5 shadow-card backdrop-blur">
+          {STATS.slice(0, 3).map((s, i) => {
+            const Icon = s.icon
+            const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
+            return (
+              <div key={s.label} className={'flex flex-col items-center px-1 text-center ' + (i < 2 ? 'border-r border-line' : '')}>
+                <span className={'mb-2 grid h-8 w-8 place-items-center rounded-full ' + iconBg}>
+                  <Icon className="h-4 w-4" strokeWidth={2.4} />
+                </span>
+                <span className="font-serif text-[22px] font-bold leading-none text-ink">{s.value}</span>
+                <span className="mt-1.5 text-[11px] leading-tight text-muted">{s.label}</span>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="relative mx-4 mt-4 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
+          <div className="flex items-center justify-between py-2">
+            <span className="text-[15px] font-semibold text-ink">Recent Activity</span>
+            <a href="#/track" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">
+              View all <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+          </div>
+          <ActivityList items={recent} mobile />
+        </div>
+      </div>
+
+      {/* ---------------------------- DESKTOP HOME ---------------------------- */}
+      <div className="hidden md:block">
+        <section className="relative">
+          <div className="relative mx-auto max-w-[1536px] overflow-hidden">
+            <div className="absolute inset-y-0 right-0 w-[64%] lg:w-[60%]">
+              <img src="/img/hero-building.jpg" alt="Indian government building at sunrise" className="h-full w-full object-cover object-[60%_center]" />
+              <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/40 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-bg to-transparent" />
+            </div>
+
+            <div className="relative mx-auto max-w-[1280px] px-6 pb-32 pt-10 lg:px-8 lg:pb-36 lg:pt-16">
+              <div className="max-w-[980px]">
+                <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-4 py-2 text-[13px] font-medium text-ink backdrop-blur">
+                  <Sparkles className="h-4 w-4 text-clay" /> Civic Governance. Reimagined.
+                </span>
+                <h1 className="mt-6 font-serif text-[44px] font-semibold leading-[1.06] tracking-[-0.02em] text-ink lg:mt-7 lg:text-[62px] xl:text-[66px]">
+                  A grievance isn’t closed
+                  <br />
+                  until the <em className="italic text-clay" style={{ fontVariationSettings: '"SOFT" 100, "WONK" 1' }}>citizen</em> says it is.
+                </h1>
+                <p className="mt-5 max-w-[440px] text-[17px] leading-relaxed text-muted lg:mt-6 lg:text-[19px]">
+                  Track every step. Verify every resolution.
+                  <br />
+                  Restore public trust.
+                </p>
+                <div className="mt-7 flex flex-wrap items-center gap-3 lg:mt-8 lg:gap-4">
+                  <button onClick={() => navigate('file')} className="inline-flex min-h-[50px] items-center gap-3 rounded-full bg-brand px-6 text-[14.5px] font-semibold text-brandink transition hover:opacity-90 lg:px-8 lg:text-[15px]">
+                    File a Grievance <ArrowRight className="h-4 w-4" />
+                  </button>
+                  <button onClick={() => navigate('track')} className="inline-flex min-h-[50px] items-center gap-2.5 rounded-full border border-ink/25 bg-surface/60 px-6 text-[14.5px] font-semibold text-ink backdrop-blur transition hover:bg-surface lg:px-8 lg:text-[15px]">
+                    <Search className="h-4 w-4" /> Track Your Complaint
+                  </button>
+                </div>
+              </div>
+
+              <div className="absolute bottom-[92px] right-8 hidden w-[290px] items-center gap-4 rounded-3xl border border-line bg-surface/90 p-5 shadow-soft backdrop-blur-md lg:flex">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-sage text-white">
+                  <ShieldCheck className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[15px] font-bold text-ink">Resolved ≠ Verified</p>
+                  <p className="text-[12.5px] text-muted">Two statuses. One trusted system.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="relative z-10 mx-auto -mt-16 max-w-[1400px] px-6 lg:-mt-20">
+          <div className="grid grid-cols-4 rounded-[30px] border border-line bg-surface px-2 py-6 shadow-soft lg:px-4 lg:py-7">
+            {STATS.map((s, i) => {
+              const Icon = s.icon
+              const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
+              return (
+                <div key={s.label} className={'flex min-w-0 flex-col items-center justify-center gap-2 px-2 text-center lg:flex-row lg:gap-4 lg:text-left ' + (i < 3 ? 'border-r border-line' : '')}>
+                  <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-full lg:h-11 lg:w-11 ' + iconBg}>
+                    <Icon className="h-[18px] w-[18px] lg:h-5 lg:w-5" strokeWidth={2.2} />
+                  </span>
+                  <div>
+                    <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">{s.value}</p>
+                    <p className="mt-1.5 text-[12px] leading-tight text-muted lg:text-[13px]">{s.label}</p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+
+        <section id="how-it-works" className="mx-auto max-w-[1280px] px-6 pb-16 pt-16 lg:px-8 lg:pt-24">
+          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[260px_1fr] lg:gap-10">
+            <div>
+              <SectionLabel>How it works</SectionLabel>
+              <h2 className="mt-4 font-serif text-[32px] font-semibold leading-[1.1] text-ink lg:text-[38px]">
+                One Platform.
+                <br />
+                One Lifecycle.
+              </h2>
+              <p className="mt-3 max-w-[420px] text-[15px] leading-relaxed text-muted lg:max-w-[230px] lg:text-[15px]">A transparent journey, from complaint to verified resolution.</p>
+              <button onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })} className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-semibold text-clay hover:underline lg:mt-4">
+                Learn More <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:flex lg:items-stretch lg:gap-2">
+              {STEPS.map((s, i) => {
+                const Icon = s.icon
+                return (
+                  <div key={s.n} className="flex items-center gap-2 lg:flex-1">
+                    <div className="flex min-h-[150px] flex-1 flex-col justify-between rounded-3xl p-5 lg:h-[168px] lg:min-h-0" style={{ background: s.bg }}>
+                      <Icon className="h-7 w-7 lg:h-8 lg:w-8" style={{ color: s.fg }} strokeWidth={1.8} />
+                      <div>
+                        <p className="text-[15px] font-bold" style={{ color: '#2e1b12' }}>{s.n}</p>
+                        <p className="mt-1 text-[12.5px] leading-snug text-[#4c3628]">{s.d}</p>
+                      </div>
+                    </div>
+                    {i < STEPS.length - 1 && <ArrowRight className="hidden h-4 w-4 shrink-0 text-muted lg:block" />}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="mt-12 grid grid-cols-1 gap-5 lg:mt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-6">
+            <div className="rounded-[28px] border border-line bg-surface p-5 shadow-card lg:p-7">
+              <div className="flex items-center justify-between">
+                <SectionLabel>Recent Activity</SectionLabel>
+                <a href="#/track" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-clay">
+                  View all <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+              <div className="mt-3">
+                <ActivityList items={recent} />
+              </div>
+            </div>
+
+            <a href="#/transparency" className="group relative flex min-h-[250px] flex-col justify-center overflow-hidden rounded-[28px] bg-[#2a1a12] p-7 text-white shadow-soft lg:min-h-0 lg:p-9">
+              <img src="/img/india-map.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover opacity-90 transition duration-500 group-hover:scale-[1.03]" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#2a1a12] via-[#2a1a12]/85 to-transparent" />
+              <div className="relative max-w-[340px]">
+                <h3 className="font-serif text-[28px] font-medium leading-[1.12] text-[#fdf3e7] lg:text-[32px]">
+                  A More Transparent
+                  <br />&amp; Accountable India
+                </h3>
+                <p className="mt-3 text-[14px] leading-relaxed text-[#e2cdb9]">Together, let’s build a governance system that works for the people.</p>
+                <span className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#f2d2ad] px-6 py-3 text-[14px] font-semibold text-[#3a2114]">
+                  Explore Transparency <ArrowRight className="h-4 w-4" />
+                </span>
+              </div>
+            </a>
+          </div>
+        </section>
+      </div>
+    </>
+  )
+}
