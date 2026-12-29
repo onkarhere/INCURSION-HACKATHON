@@ -1,7 +1,7 @@
 import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight } from 'lucide-react'
-import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
-import { Badge, StatusBadge, SectionLabel, Logo } from '../components/ui.jsx'
+import { SectionLabel, Logo } from '../components/ui.jsx'
+import { usePublicTransparency } from '../hooks/usePublicTransparency.js'
 
 const STEPS = [
   { n: '1. Report', d: 'File a grievance and get a unique tracking ID.', icon: FileText, bg: '#f5e3d1', fg: '#5a3418' },
@@ -11,56 +11,40 @@ const STEPS = [
   { n: '5. Resolved', d: 'Only when verified by the citizen.', icon: CheckCircle2, bg: '#e6f2dc', fg: '#3a6326' },
 ]
 
-const STATS = [
-  { value: '94%', label: 'Verified Closures', icon: Check, tone: 'sage' },
-  { value: '12 min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
-  { value: '98%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
-  { value: '16', label: 'Departments Online', icon: Landmark, tone: 'clay' },
+function homeStats(status, data) {
+  const unavailable = status === 'error' ? 'Unavailable' : '…'
+  const rate = data?.verifiedClosureRate?.rate
+  const total = data?.totalGrievances
+  const duration = data?.averageHoursToFirstResolutionAttempt?.hours
+  return [
+    { value: status === 'ready' ? (rate === null ? 'Withheld' : `${rate.toFixed(1)}%`) : unavailable, label: 'Verified closure rate', icon: Check, tone: 'sage' },
+    { value: status === 'ready' ? (duration === null ? 'Insufficient data' : duration < 24 ? `${duration.toFixed(1)} hrs` : `${(duration / 24).toFixed(1)} days`) : unavailable, label: 'Time to first attempt', icon: Clock, tone: 'amber' },
+    { value: status === 'ready' ? (total?.count === null ? 'Withheld' : total?.count?.toLocaleString() ?? '0') : unavailable, label: 'Total grievances', icon: BarChart3, tone: 'blue' },
+    { value: status === 'ready' ? String(data.departments.length) : unavailable, label: 'Departments with reportable totals', icon: Landmark, tone: 'clay' },
+  ]
+}
+
+const SNAPSHOT_STATUSES = [
+  ['FILED', 'Filed'],
+  ['IN_PROGRESS', 'In progress'],
+  ['AWAITING_CITIZEN_VERIFICATION', 'Awaiting citizen'],
+  ['DISPUTED', 'Disputed'],
+  ['VERIFIED_RESOLVED', 'Verified resolved'],
 ]
 
-function activitySub(g) {
-  if (g.status === 'verified') return 'Verified by Citizen'
-  if (g.status === 'resolved') return 'Awaiting Citizen Verification'
-  if (g.status === 'in_progress') return g.events[g.events.length - 1]?.title === 'Officer Responded' ? 'Officer Responded' : 'Action in progress'
-  if (g.status === 'disputed') return 'Closure disputed by Citizen'
-  return 'Awaiting department assignment'
-}
-
-function ActivityRow({ g, mobile = false }) {
-  return (
-    <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
-      <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
-        <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">{g.title}</p>
-        <p className="truncate text-[12px] text-muted sm:text-[13px]">{activitySub(g)}</p>
-      </div>
-      <div className="hidden sm:block">
-        <StatusBadge status={g.status} />
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-1 sm:w-14 sm:gap-0 sm:text-[13px]">
-        <span className="text-[11px] text-muted">{timeAgo(g.lastUpdateAt)}</span>
-        <StatusBadge status={g.status} short className="px-2 py-0.5 text-[10px] sm:hidden" />
-      </div>
-    </a>
-  )
-}
-
-function ActivityList({ items, mobile = false }) {
-  return (
-    <div className="divide-y divide-line">
-      {items.map((g) => (
-        <ActivityRow key={g.id} g={g} mobile={mobile} />
-      ))}
-    </div>
-  )
+function PublicSnapshot({ status, data, error, retry }) {
+  if (status === 'loading') return <p className="py-5 text-[13px] text-muted" role="status">Loading public aggregates…</p>
+  if (status === 'error') return <div className="py-4"><p className="text-[13px] text-danger">{error}</p><button type="button" onClick={retry} className="mt-2 text-xs font-semibold text-clay hover:underline">Retry aggregate load</button></div>
+  return <div className="divide-y divide-line">{SNAPSHOT_STATUSES.map(([code, label]) => {
+    const cell = data.lifecycleCounts.find((item) => item.status === code)
+    const value = !cell || cell.suppressed ? 'Withheld' : cell.count.toLocaleString()
+    return <div key={code} className="flex items-center justify-between gap-3 py-2.5"><span className="text-[13px] text-muted">{label}</span><span className="font-serif text-lg font-bold text-ink">{value}</span></div>
+  })}<p className="pt-3 text-[11px] text-muted">Aggregate totals only. Individual complaint activity is not shown here.</p></div>
 }
 
 export default function Home({ onLogin }) {
-  const { state } = useApp()
-  const d = derive(state)
-  const recent = d.recent
+  const transparency = usePublicTransparency()
+  const stats = homeStats(transparency.status, transparency.data)
 
   return (
     <>
@@ -75,7 +59,6 @@ export default function Home({ onLogin }) {
           <Logo />
           <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
             <Bell className="h-[22px] w-[22px]" />
-            {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
           </a>
         </div>
 
@@ -95,7 +78,7 @@ export default function Home({ onLogin }) {
         </div>
 
         <div className="relative mx-4 mt-8 grid grid-cols-3 rounded-[26px] border border-line bg-surface/90 px-2 py-5 shadow-card backdrop-blur">
-          {STATS.slice(0, 3).map((s, i) => {
+          {stats.slice(0, 3).map((s, i) => {
             const Icon = s.icon
             const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
             return (
@@ -111,13 +94,8 @@ export default function Home({ onLogin }) {
         </div>
 
         <div className="relative mx-4 mt-4 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
-          <div className="flex items-center justify-between py-2">
-            <span className="text-[15px] font-semibold text-ink">Recent Activity</span>
-            <a href="#/track" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">
-              View all <ArrowRight className="h-3.5 w-3.5" />
-            </a>
-          </div>
-          <ActivityList items={recent} mobile />
+          <div className="flex items-center justify-between py-2"><span className="text-[15px] font-semibold text-ink">Lifecycle snapshot</span><a href="#/transparency" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">Details <ArrowRight className="h-3.5 w-3.5" /></a></div>
+          <PublicSnapshot {...transparency} />
         </div>
       </div>
 
@@ -171,7 +149,7 @@ export default function Home({ onLogin }) {
 
         <section className="relative z-10 mx-auto -mt-16 max-w-[1400px] px-6 lg:-mt-20">
           <div className="grid grid-cols-4 rounded-[30px] border border-line bg-surface px-2 py-6 shadow-soft lg:px-4 lg:py-7">
-            {STATS.map((s, i) => {
+            {stats.map((s, i) => {
               const Icon = s.icon
               const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
               return (
@@ -225,13 +203,11 @@ export default function Home({ onLogin }) {
           <div className="mt-12 grid grid-cols-1 gap-5 lg:mt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-6">
             <div className="rounded-[28px] border border-line bg-surface p-5 shadow-card lg:p-7">
               <div className="flex items-center justify-between">
-                <SectionLabel>Recent Activity</SectionLabel>
-                <a href="#/track" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-clay">
-                  View all <ArrowRight className="h-3.5 w-3.5" />
-                </a>
+                <SectionLabel>Lifecycle snapshot</SectionLabel>
+                <a href="#/transparency" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-clay">View dashboard <ArrowRight className="h-3.5 w-3.5" /></a>
               </div>
               <div className="mt-3">
-                <ActivityList items={recent} />
+                <PublicSnapshot {...transparency} />
               </div>
             </div>
 

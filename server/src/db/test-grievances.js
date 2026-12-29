@@ -11,6 +11,7 @@ const { runMigrations } = await import('./migrate.js')
 const { signAccessToken } = await import('../auth/tokens.js')
 const { createGrievanceRouter, createAssignmentRouter } = await import('../routes/grievance.routes.js')
 const { createPublicGrievanceRouter } = await import('../routes/public-grievance.routes.js')
+const { createTransparencyRouter } = await import('../routes/transparency.routes.js')
 const { createOfficerRouter } = await import('../routes/officer.routes.js')
 const { createCitizenResponseRouter } = await import('../routes/citizen-response.routes.js')
 const { createEvidenceRouter,createEvidenceRetrievalRouter } = await import('../routes/evidence.routes.js')
@@ -62,7 +63,7 @@ try {
     const sid=randomUUID(); await db.query("INSERT INTO auth_sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",[sid,id,randomBytes(32).toString('hex')]); sessions[role+(id===otherCitizen||id===otherOfficer?'2':'')]=signAccessToken({userId:id,role,sessionId:sid})
   }
   const app=express(); app.use(express.json()); app.use((req,_res,next)=>{req.requestId=randomUUID();next()})
-  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/grievances',createCitizenResponseRouter(db)); app.use('/api',createEvidenceRouter(db,storageDirectory)); app.use('/api/evidence',createEvidenceRetrievalRouter(db,storageDirectory)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
+  app.use('/api/grievances',createGrievanceRouter(db)); app.use('/api/grievances',createCitizenResponseRouter(db)); app.use('/api',createEvidenceRouter(db,storageDirectory)); app.use('/api/evidence',createEvidenceRetrievalRouter(db,storageDirectory)); app.use('/api/assignments',createAssignmentRouter(db)); app.use('/api/public/grievances',createPublicGrievanceRouter(db)); app.use('/api/public/transparency',createTransparencyRouter(db)); app.use('/api/officer',createOfficerRouter(db)); app.use(notFound); app.use(errorHandler)
   server=app.listen(0,'127.0.0.1'); await new Promise((resolve)=>server.once('listening',resolve)); const base=`http://127.0.0.1:${server.address().port}`
   const payload={category:'roads',title:'Pothole outside my home',description:'Large pothole creates a hazard for road users.',location:{address:'Example Road, near park',city:'Pune'}}
   const filed=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:payload})
@@ -267,6 +268,77 @@ try {
   assert(competing.filter((r)=>r.response.status===200).length===1 && competing.filter((r)=>r.response.status===409).length===1,'concurrent accept and dispute requests allow exactly one response')
   const responseCount=await db.query('SELECT count(*)::int n FROM citizen_verifications WHERE grievance_id=$1',[thirdRecord.id])
   assert(responseCount.rows[0].n===1,'concurrent response race persists exactly one verification')
+
+  const smallPublic=await request(base,'/api/public/transparency')
+  assert(smallPublic.response.status===200 && smallPublic.payload.data.minimumSampleSize===5,'transparency aggregate is publicly readable and declares its privacy threshold')
+  assert(smallPublic.payload.data.totalGrievances.count===null && smallPublic.payload.data.totalGrievances.suppressed
+    && smallPublic.payload.data.departments.length===0 && smallPublic.payload.data.departmentCountsWithheld,'transparency suppresses small total and department groups')
+  assert(smallPublic.payload.data.lifecycleCounts.filter((cell)=>cell.count!==0).every((cell)=>cell.count===null&&cell.suppressed)
+    && smallPublic.payload.data.monthly.every((month)=>month.grievancesFiled.suppressed&&month.resolutionAttemptsSubmitted.suppressed),'transparency suppresses cross-inferable small status and monthly series cells')
+  assert(smallPublic.payload.data.verifiedClosureRate.reason==='INSUFFICIENT_SAMPLE'
+    && smallPublic.payload.data.disputeRate.reason==='INSUFFICIENT_SAMPLE'
+    && smallPublic.payload.data.averageHoursToFirstResolutionAttempt.reason==='INSUFFICIENT_SAMPLE','transparency marks low-sample rates and duration unavailable')
+  const privateKeys=/citizenId|citizen_id|trackingId|tracking_id|email|phone|address|latitude|longitude|description|claimText|claim_text|officerId|officer_id|grievanceId|grievance_id|storageKey|storage_key/i
+  assert(!privateKeys.test(JSON.stringify(smallPublic.payload.data)),'transparency response contains aggregates only and no private grievance fields')
+  assert((await request(base,'/api/public/transparency',{method:'POST'})).response.status===404,'transparency endpoint exposes no mutation route')
+
+  for (let index=0;index<10;index+=1) {
+    const filedAggregate=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:{...payload,
+      title:`Aggregate fixture ${index+1}`,description:'Synthetic test fixture for public aggregate calculations.',location:{address:`Aggregate test location ${index+1}`}}})
+    assert(filedAggregate.response.status===201,'aggregate fixture grievance is filed')
+    const grievanceId=filedAggregate.payload.data.id
+    const assignment=await request(base,`/api/assignments/${grievanceId}/assign`,{method:'POST',token:sessions.ASSIGNER,body:{officerId:officer,departmentId:dept,expectedVersion:filedAggregate.payload.data.version}})
+    assert(assignment.response.status===200,'aggregate fixture grievance is assigned')
+    const attempt=await request(base,`/api/officer/grievances/${grievanceId}/resolution-attempts`,{method:'POST',token:sessions.OFFICER,
+      body:{claimText:'Synthetic aggregate test work was completed.',expectedVersion:assignment.payload.data.version}})
+    assert(attempt.response.status===201,'aggregate fixture resolution attempt is submitted')
+    const response=index<5
+      ? await request(base,`/api/grievances/${grievanceId}/verification`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:attempt.payload.data.version,rating:5}})
+      : await request(base,`/api/grievances/${grievanceId}/disputes`,{method:'POST',token:sessions.CITIZEN,body:{expectedVersion:attempt.payload.data.version,reasonCode:'WORK_NOT_DONE'}})
+    assert(response.response.status===200,'aggregate fixture citizen response is recorded')
+  }
+
+  const fullPublic=await request(base,'/api/public/transparency')
+  const aggregateSource=await db.query(`SELECT count(*)::int AS total,
+      count(*) FILTER (WHERE status='FILED')::int AS filed,
+      count(*) FILTER (WHERE status='VERIFIED_RESOLVED')::int AS verified,
+      count(*) FILTER (WHERE status='DISPUTED')::int AS disputed
+    FROM grievances`)
+  const expectedRates=await db.query(`WITH per_grievance AS (
+      SELECT g.id,count(ra.id)::int attempts,coalesce(bool_or(cv.outcome='ACCEPT'),false) verified
+      FROM grievances g LEFT JOIN resolution_attempts ra ON ra.grievance_id=g.id
+      LEFT JOIN citizen_verifications cv ON cv.resolution_attempt_id=ra.id AND cv.grievance_id=g.id GROUP BY g.id
+    ) SELECT count(*) FILTER (WHERE attempts>0)::int AS denominator,
+      count(*) FILTER (WHERE attempts>0 AND verified)::int AS numerator FROM per_grievance`)
+  const expectedDisputes=await db.query("SELECT count(*)::int AS denominator,count(*) FILTER (WHERE status='DISPUTED')::int AS numerator FROM resolution_attempts")
+  const expectedDuration=await db.query(`SELECT count(*)::int AS sample_size,
+      avg(extract(epoch FROM (ra.submitted_at-g.sla_started_at))/3600.0) AS average_hours
+    FROM resolution_attempts ra JOIN grievances g ON g.id=ra.grievance_id
+    WHERE ra.attempt_number=1 AND g.sla_started_at IS NOT NULL AND ra.submitted_at>=g.sla_started_at`)
+  const expectedDepartments=await db.query('SELECT count(g.id)::int AS count FROM departments d LEFT JOIN grievances g ON g.target_department_id=d.id WHERE d.id=$1 GROUP BY d.id',[dept])
+  const expectedCurrentMonth=await db.query(`SELECT count(*) FILTER (WHERE created_at>=date_trunc('month',now()) AND created_at<date_trunc('month',now())+interval '1 month')::int AS filed,
+      (SELECT count(*)::int FROM resolution_attempts WHERE submitted_at>=date_trunc('month',now()) AND submitted_at<date_trunc('month',now())+interval '1 month') AS attempts
+    FROM grievances`)
+  const fullData=fullPublic.payload.data
+  const filedCell=fullData.lifecycleCounts.find((cell)=>cell.status==='FILED')
+  const verifiedCell=fullData.lifecycleCounts.find((cell)=>cell.status==='VERIFIED_RESOLVED')
+  const disputedCell=fullData.lifecycleCounts.find((cell)=>cell.status==='DISPUTED')
+  assert(fullPublic.response.status===200 && fullData.totalGrievances.count===aggregateSource.rows[0].total,'transparency total matches actual grievance records after reaching the minimum sample size')
+  assert(filedCell.count===aggregateSource.rows[0].filed && verifiedCell.count===aggregateSource.rows[0].verified
+    && disputedCell.count===aggregateSource.rows[0].disputed,'lifecycle status aggregates match actual database statuses')
+  assert(fullData.verifiedClosureRate.numerator===expectedRates.rows[0].numerator
+    && fullData.verifiedClosureRate.denominator===expectedRates.rows[0].denominator
+    && fullData.verifiedClosureRate.rate===Math.round(expectedRates.rows[0].numerator/expectedRates.rows[0].denominator*1000)/10,'verified closure rate uses accepted grievances over grievances with submitted attempts')
+  assert(fullData.disputeRate.numerator===expectedDisputes.rows[0].numerator
+    && fullData.disputeRate.denominator===expectedDisputes.rows[0].denominator
+    && fullData.disputeRate.rate===Math.round(expectedDisputes.rows[0].numerator/expectedDisputes.rows[0].denominator*1000)/10,'dispute rate uses disputed attempts over all submitted attempts')
+  assert(fullData.averageHoursToFirstResolutionAttempt.sampleSize===expectedDuration.rows[0].sample_size
+    && fullData.averageHoursToFirstResolutionAttempt.hours===Math.round(Number(expectedDuration.rows[0].average_hours)*10)/10,'average first-attempt duration uses first attempt minus initial assignment time')
+  assert(fullData.departments.find((department)=>department.code==='API1')?.count===expectedDepartments.rows[0].count,'department aggregate uses routed department records')
+  const currentMonth=fullData.monthly.at(-1)
+  assert(currentMonth.grievancesFiled.count===expectedCurrentMonth.rows[0].filed
+    && currentMonth.resolutionAttemptsSubmitted.count===expectedCurrentMonth.rows[0].attempts,'monthly trend counts use actual filing and attempt timestamps')
+  assert(!privateKeys.test(JSON.stringify(fullData)),'populated transparency response still contains no private grievance fields')
   console.info(`[grievance:test] Passed ${checks} API assertions in an isolated schema.`)
 } catch(error) { console.error(`[grievance:test] Failed: ${error.message}`); process.exitCode=1 }
 finally { if(server) await new Promise(resolve=>server.close(resolve)); if(db) await db.end(); if(storageDirectory) await rm(storageDirectory,{recursive:true,force:true}); if(created){await adminClient.query(`DROP SCHEMA "${schema}" CASCADE`);console.info('[grievance:test] Isolated schema removed.')} adminClient.release(); await admin.end() }

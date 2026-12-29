@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase } from 'lucide-react'
-import { useApp, derive, timeAgo } from '../store.jsx'
+import { useApp, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
 import { StatusBadge } from '../components/ui.jsx'
 import { CATEGORIES } from '../data.js'
@@ -42,7 +42,6 @@ export default function Profile({ onLogin }) {
   const toggle = (key) => {
     const next = open === key ? '' : key
     setOpen(next)
-    if (next === 'notifications' && d.unread > 0) dispatch({ type: 'READ_NOTIFICATIONS' })
   }
   const user = session.user
   const ownsList = user?.role === 'CITIZEN' && citizenGrievances.userId === user.id
@@ -50,7 +49,6 @@ export default function Profile({ onLogin }) {
   const total = ownsList ? citizenGrievances.total : 0
   const verified = complaints.filter((g) => g.status === 'VERIFIED_RESOLVED').length
   const active = Math.max(0, total - verified)
-  const d = derive({ ...state, grievances: complaints.map((g) => ({ ...g, status: UI_STATUS[g.status] || 'filed' })) })
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
@@ -127,22 +125,11 @@ export default function Profile({ onLogin }) {
               </div>
             </Row>
 
-            <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />
+            {user?.role === 'OFFICER' && <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />}
+            {user?.role === 'ASSIGNER' && <Row icon={Briefcase} label="Assignment Workspace" href="#/assignments" />}
 
-            <Row icon={Bell} label="Notifications" badge={d.unread} open={open === 'notifications'} onClick={() => toggle('notifications')}>
-              <div className="space-y-2">
-                {state.notifications.length === 0 && <p className="text-[13px] text-muted">No notifications yet.</p>}
-                {state.notifications.map((n) => (
-                  <div key={n.id} className="flex items-start gap-3 rounded-2xl border border-line bg-bg p-3">
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-clay" />
-                    <div>
-                      <p className="text-[13px] leading-relaxed text-ink">{n.text}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">The Loop updates</p>
-                    </div>
-                  </div>
-                ))}
-                <p className="pt-1 text-[11.5px] text-muted">Unread badge clears when you open this list.</p>
-              </div>
+            <Row icon={Bell} label="Notifications" open={open === 'notifications'} onClick={() => toggle('notifications')}>
+              <p className="text-[13px] leading-relaxed text-muted">Live notifications are not available yet. Use My Complaints for current server-recorded grievance statuses.</p>
             </Row>
 
             <Row icon={Settings} label="Settings" open={open === 'settings'} onClick={() => toggle('settings')}>
@@ -160,9 +147,10 @@ export default function Profile({ onLogin }) {
                   }}
                   className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-ink"
                 >
-                  <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset demo data</span>
+                  <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset local demo examples</span>
                   <ChevronRight className="h-4 w-4 text-muted" />
                 </button>
+                <p className="px-1 text-[10.5px] leading-relaxed text-muted">This resets local prototype examples only. It does not change server grievances.</p>
                 {user && (
                   <button
                     onClick={() => {
@@ -209,11 +197,11 @@ export default function Profile({ onLogin }) {
               </p>
             </div>
             <div className="rounded-[24px] border border-line bg-surface p-5 shadow-card">
-              <p className="text-[14px] font-bold text-ink">Latest update</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{state.notifications[0]?.text || 'No updates yet.'}</p>
-              <a href="#/track" className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay hover:underline">
-                Open Track <ArrowRight className="h-3.5 w-3.5" />
-              </a>
+              <p className="text-[14px] font-bold text-ink">Server-recorded grievances</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{citizenGrievances.status === 'loading' ? 'Loading your grievance count…' : citizenGrievances.status === 'error' ? 'Your grievance count could not be loaded.' : `${total} grievance${total === 1 ? '' : 's'} in your authenticated complaint history.`}</p>
+              <button type="button" onClick={() => setOpen('complaints')} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay hover:underline">
+                Open My Complaints <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
 
