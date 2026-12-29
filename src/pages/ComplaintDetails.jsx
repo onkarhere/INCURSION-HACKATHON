@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, User, Building2, Clock, Check, ShieldCheck, ShieldAlert, Star, FastForward, FileText, MapPin, RotateCcw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, User, Building2, Clock, Check, ShieldCheck, ShieldAlert, Star, FastForward, FileText, MapPin, RotateCcw, Download } from 'lucide-react'
 import { useApp, fmtDate, fmtTime } from '../store.jsx'
 import { navigate } from '../router.js'
 import { Sheet, FieldError } from '../components/ui.jsx'
@@ -200,11 +200,11 @@ const liveSize = (bytes) => {
 function liveToCase(d) {
   const attempts = d.resolutionAttempts || []
   const last = attempts[attempts.length - 1]
-  const evidence = (d.evidence || []).map((e) => ({ name: e.filename || e.original_filename || 'evidence', size: liveSize(e.sizeBytes ?? e.size_bytes) }))
+  const evidence = (d.evidence || []).map((e) => ({ id: e.id, name: e.filename || e.original_filename || 'evidence', size: liveSize(e.sizeBytes ?? e.size_bytes) }))
   const resolution = last ? {
     claimedAt: last.submittedAt,
     remark: last.claimText,
-    evidence: (d.evidence || []).filter((e) => e.resolutionAttemptId === last.id).map((e) => ({ name: e.filename || 'evidence', size: liveSize(e.sizeBytes) })),
+    evidence: (d.evidence || []).filter((e) => e.resolutionAttemptId === last.id).map((e) => ({ id: e.id, name: e.filename || 'evidence', size: liveSize(e.sizeBytes) })),
   } : null
   let verification = null
   if (last?.verification) {
@@ -250,6 +250,24 @@ export default function ComplaintDetails({ id }) {
   const [revision, setRevision] = useState(0)
   const [sheet, setSheet] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
+
+  const downloadEvidence = async (evidenceId, name) => {
+    setDownloadError('')
+    try {
+      const blob = await apiRequest('/api/evidence/' + encodeURIComponent(evidenceId), { responseType: 'blob' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = name || 'evidence'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setDownloadError(error?.message || 'The file could not be downloaded.')
+    }
+  }
 
   useEffect(() => {
     if (!isLiveId) return
@@ -512,6 +530,7 @@ export default function ComplaintDetails({ id }) {
             {evidenceFiles.length > 0 && (
               <div>
                 <p className="text-[15px] font-bold">Evidence on record</p>
+                {downloadError && <p role="alert" className="mt-2 rounded-xl border border-danger/30 bg-dangersoft px-3 py-2 text-sm text-danger">{downloadError}</p>}
                 <div className="mt-3 space-y-2">
                   {evidenceFiles.map((f, i) => (
                     <div key={f.name + i} className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
@@ -522,6 +541,11 @@ export default function ComplaintDetails({ id }) {
                         <p className="truncate text-[13.5px] font-semibold">{f.name}</p>
                         <p className="text-[11.5px] text-muted">{f.size} · attached by {g.officer}</p>
                       </div>
+                      {g.live && f.id && (
+                        <button type="button" onClick={() => { void downloadEvidence(f.id, f.name) }} aria-label={'Download ' + f.name} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-clay hover:bg-surface2">
+                          <Download className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

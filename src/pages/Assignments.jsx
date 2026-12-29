@@ -31,6 +31,8 @@ function normalizeQueueItem(item) {
     version: item.version,
     departmentId: item.department_id,
     department: item.department,
+    status: item.status || 'FILED',
+    officer: item.officer || '',
   }
 }
 
@@ -52,6 +54,9 @@ export default function Assignments() {
   const [items, setItems] = useState([])
   const [queueState, setQueueState] = useState({ loading: true, error: '' })
   const [queueRevision, setQueueRevision] = useState(0)
+  const [queueMode, setQueueMode] = useState('unassigned')
+  const [departments, setDepartments] = useState([])
+  const [handoffReason, setHandoffReason] = useState('')
   const [selectedId, setSelectedId] = useState('')
   const [selectedDepartmentId, setSelectedDepartmentId] = useState('')
   const [detail, setDetail] = useState(null)
@@ -81,9 +86,20 @@ export default function Assignments() {
   }, [userId])
 
   useEffect(() => {
+    if (session.user?.role !== 'ASSIGNER') return
+    let active = true
+    apiRequest('/api/assignments/departments')
+      .then((response) => {
+        if (active && Array.isArray(response?.data?.items)) setDepartments(response.data.items)
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [apiRequest, session.user?.role, userId])
+
+  useEffect(() => {
     let active = true
     setQueueState({ loading: true, error: '' })
-    apiRequest('/api/assignments/unassigned')
+    apiRequest(queueMode === 'unassigned' ? '/api/assignments/unassigned' : '/api/assignments/cases')
       .then((response) => {
         const rows = response?.data?.items
         if (!Array.isArray(rows)) throw new Error('The assignment queue response was invalid.')
@@ -94,10 +110,10 @@ export default function Assignments() {
       .catch((error) => {
         if (!active) return
         setItems([])
-        setQueueState({ loading: false, error: messageFor(error, 'Could not load the unassigned grievance queue.') })
+        setQueueState({ loading: false, error: messageFor(error, 'Could not load the assignment cases.') })
       })
     return () => { active = false }
-  }, [apiRequest, queueRevision, userId])
+  }, [apiRequest, queueRevision, queueMode, userId])
 
   useEffect(() => {
     if (!selectedId) {
@@ -191,6 +207,20 @@ export default function Assignments() {
     setSelectedId(item.id)
     setSelectedDepartmentId(item.departmentId)
     setOfficerId('')
+    setHandoffReason('')
+    setAssignment(null)
+    setAssignmentError('')
+  }
+
+  const changeMode = (mode) => {
+    if (mode === queueMode) return
+    setQueueMode(mode)
+    setItems([])
+    setSelectedId('')
+    setSelectedDepartmentId('')
+    setOfficerId('')
+    setHandoffReason('')
+    setDetail(null)
     setAssignment(null)
     setAssignmentError('')
   }
@@ -203,14 +233,20 @@ export default function Assignments() {
     setAssignment(null)
     setAssignmentError('')
     try {
+      const isTransfer = detail.status !== 'FILED'
+      if (isTransfer && handoffReason.trim().length < 3) {
+        setAssignmentError('Add a short hand-off reason for the transfer.')
+        return
+      }
       const response = await apiRequest(`/api/assignments/${encodeURIComponent(detail.id)}/assign`, {
         method: 'POST',
-        body: { officerId, departmentId: selectedDepartmentId, expectedVersion: detail.version },
+        body: { officerId, departmentId: selectedDepartmentId, expectedVersion: detail.version, ...(isTransfer ? { handoffReason: handoffReason.trim() } : {}) },
       })
       const confirmed = response?.data
-      if (!confirmed?.assignmentId || !Number.isInteger(confirmed.version) || confirmed.status !== 'ASSIGNED') {
+      if (!confirmed?.assignmentId || !Number.isInteger(confirmed.version)) {
         throw new Error('The server response did not confirm the assignment. Refresh the grievance before continuing.')
       }
+      setHandoffReason('')
       setAssignment(confirmed)
       setQueueRevision((revision) => revision + 1)
       setDetailRevision((revision) => revision + 1)
@@ -250,7 +286,15 @@ export default function Assignments() {
       <div className="mt-6 grid items-start gap-5 md:grid-cols-[320px_1fr] lg:grid-cols-[370px_1fr] lg:gap-6">
         <aside className="min-w-0 rounded-[28px] border border-line bg-surface p-4 shadow-card md:sticky md:top-[86px] lg:p-5">
           <div className="flex items-center justify-between">
-            <p className="text-[15px] font-bold text-ink">Unassigned grievances</p>
+            <p className="text-[15px] font-bold text-ink">{queueMode === 'unassigned' ? 'Unassigned grievances' : 'Active cases'}</p>
+          </div>
+          <div className="mt-3 inline-flex w-full rounded-full border border-line bg-surface2 p-1" role="tablist">
+            {[['unassigned', 'Unassigned'], ['active', 'Active cases']].map(([mode, label]) => (
+              <button key={mode} type="button" role="tab" aria-selected={queueMode === mode} onClick={() => changeMode(mode)}
+                className={'flex-1 rounded-full px-3 py-2 text-[12px] font-semibold transition ' + (queueMode === mode ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>
+                {label}
+              </button>
+            ))}
           </div>
           {queueState.loading && <p className="mt-4 rounded-2xl bg-bg px-4 py-6 text-center text-sm text-muted" role="status">Loading the assignment queue…</p>}
           {!queueState.loading && queueState.error && (
@@ -260,7 +304,7 @@ export default function Assignments() {
             </div>
           )}
           {!queueState.loading && !queueState.error && items.length === 0 && (
-            <p className="mt-4 rounded-2xl bg-bg px-4 py-6 text-center text-sm leading-relaxed text-muted">There are no grievances waiting for initial assignment.</p>
+            <p className="mt-4 rounded-2xl bg-bg px-4 py-6 text-center text-sm leading-relaxed text-muted">{queueMode === 'unassigned' ? 'There are no grievances waiting for initial assignment.' : 'There are no active cases to transfer.'}</p>
           )}
           {!queueState.loading && !queueState.error && items.length > 0 && (
             <div className="no-scrollbar mt-3 max-h-[620px] space-y-2 overflow-y-auto pr-0.5">
@@ -272,7 +316,7 @@ export default function Assignments() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-semibold text-ink">{item.title}</span>
                       <span className="mt-0.5 block truncate text-[11.5px] text-muted">{item.trackingId} · {categoryName(item.category)}</span>
-                      <span className="mt-1.5 block truncate text-[11.5px] text-muted">{item.department}</span>
+                      <span className="mt-1.5 block truncate text-[11.5px] text-muted">{item.department}{item.officer ? ' · ' + item.officer : ''}{queueMode === 'active' ? ' · ' + item.status.replaceAll('_', ' ').toLowerCase() : ''}</span>
                       <span className="mt-1 block text-[11px] text-muted">Filed {displayDate(item.createdAt)}</span>
                     </span>
                     <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted" />
@@ -325,15 +369,25 @@ export default function Assignments() {
               </div>}
 
               {assignment && <div className="mt-5 rounded-2xl border border-sage/30 bg-sagesoft p-4" role="status">
-                <p className="font-semibold text-sage">Assignment confirmed by the server.</p>
+                <p className="font-semibold text-sage">Assignment saved by the server.</p>
                 <p className="mt-1 text-sm text-ink">{selectedOfficer?.display_name || 'Selected officer'} · {selectedOfficer?.department || detail.department}</p>
                 <p className="mt-1 text-xs text-muted">Assignment {assignment.assignmentId} · SLA started {displayDate(assignment.slaStartedAt)} · Deadline {displayDate(assignment.slaDeadlineAt)}</p>
               </div>}
               {assignmentError && <div className="mt-4 flex gap-2 rounded-2xl border border-danger/20 bg-dangersoft p-4 text-sm text-danger" role="alert"><AlertTriangle className="h-4 w-4 shrink-0" />{assignmentError}</div>}
 
               <form onSubmit={submitAssignment} className="mt-6 rounded-[24px] border border-line bg-bg p-4 sm:p-5">
-                <h3 className="text-[15px] font-bold text-ink">Assign to an officer</h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted">Only active officers in {selected?.department || detail.department || 'this grievance’s routed department'} are listed.</p>
+                <h3 className="text-[15px] font-bold text-ink">{detail.status === 'FILED' ? 'Assign to an officer' : 'Transfer to another officer'}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted">Only active officers in the selected department are listed. The original deadline does not reset on transfer.</p>
+                {detail.status !== 'FILED' && departments.length > 0 && <label className="mt-4 block">
+                  <span className="mb-1.5 block text-xs font-semibold text-muted">Department</span>
+                  <select value={selectedDepartmentId} onChange={(event) => { setSelectedDepartmentId(event.target.value); setOfficerId('') }} disabled={submitting} className="min-h-12 w-full appearance-none rounded-2xl border border-line bg-surface px-4 text-sm text-ink outline-none focus:border-clay">
+                    {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                  </select>
+                </label>}
+                {detail.status !== 'FILED' && <label className="mt-4 block">
+                  <span className="mb-1.5 block text-xs font-semibold text-muted">Hand-off reason</span>
+                  <textarea value={handoffReason} onChange={(event) => setHandoffReason(event.target.value.slice(0, 1000))} rows={2} maxLength={1000} placeholder="Why is this case being transferred?" className="w-full resize-none rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-clay" />
+                </label>}
                 {officerState.loading && <p className="mt-4 text-sm text-muted" role="status">Loading active officers…</p>}
                 {!officerState.loading && officerState.error && <p className="mt-4 text-sm text-danger" role="alert">{officerState.error}</p>}
                 {!officerState.loading && !officerState.error && officers.length === 0 && <p className="mt-4 rounded-xl bg-surface px-4 py-3 text-sm text-muted">No active officers are available in this department.</p>}
@@ -348,11 +402,11 @@ export default function Assignments() {
                 </label>}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                   <p className="text-[11px] leading-relaxed text-muted">Initial assignment starts the SLA using the server’s configured deadline.</p>
-                  <Btn type="submit" disabled={submitting || detail.status !== 'FILED' || !officerId || officerState.loading || !officers.some((officer) => officer.id === officerId)}>
-                    {submitting ? 'Assigning…' : 'Assign grievance'}
+                  <Btn type="submit" disabled={submitting || !officerId || officerState.loading || !officers.some((officer) => officer.id === officerId) || (detail.status !== 'FILED' && handoffReason.trim().length < 3)}>
+                    {submitting ? 'Saving…' : detail.status === 'FILED' ? 'Assign grievance' : 'Transfer case'}
                   </Btn>
                 </div>
-                {detail.status !== 'FILED' && <p className="mt-3 text-xs text-muted">This grievance is no longer filed and cannot be initially assigned here.</p>}
+                {detail.status === 'AWAITING_CITIZEN_VERIFICATION' && <p className="mt-3 text-xs text-muted">Citizen verification is pending. A transfer changes the responsible officer without closing the case.</p>}
               </form>
             </div>
           )}

@@ -76,6 +76,19 @@ export function createAssignmentRouter(db = pool) {
       WHERE o.department_id=$1 AND o.is_active AND u.is_active AND u.role='OFFICER' ORDER BY o.display_name`,[departmentId])
     return sendAuthSuccess(res,{items:result.rows})
   }))
+  router.get('/departments', asyncRoute(async (_req,res) => {
+    const result = await db.query('SELECT id, code, name FROM departments WHERE is_active ORDER BY name')
+    return sendAuthSuccess(res,{items:result.rows})
+  }))
+  router.get('/cases', asyncRoute(async (_req,res) => {
+    const result = await db.query(`SELECT g.id,g.tracking_id,g.category,g.title,g.created_at,g.version,g.status,
+      d.id AS department_id,d.name AS department,o.display_name AS officer
+      FROM grievances g JOIN departments d ON d.id=COALESCE(g.department_id,g.target_department_id)
+      LEFT JOIN officers o ON o.user_id=g.current_officer_id
+      WHERE g.status IN ('ASSIGNED','IN_PROGRESS','AWAITING_CITIZEN_VERIFICATION','DISPUTED')
+      ORDER BY g.updated_at DESC LIMIT 100`)
+    return sendAuthSuccess(res,{items:result.rows})
+  }))
   router.get('/escalations', asyncRoute(async (req,res) => {
     const limit = req.query.limit === undefined ? 25 : Number(req.query.limit)
     const offset = req.query.offset === undefined ? 0 : Number(req.query.offset)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, ArrowRight, Briefcase, AlertTriangle, ShieldCheck, Hourglass, Check, CalendarDays, Building2, User, FileText, ShieldAlert, RefreshCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Briefcase, AlertTriangle, ShieldCheck, Hourglass, Check, CalendarDays, Building2, User, FileText, ShieldAlert, RefreshCw, Download } from 'lucide-react'
 import { useApp, fmtDate, timeAgo, slaInfo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { StatusBadge, SectionLabel, FieldError } from '../components/ui.jsx'
@@ -128,12 +128,12 @@ function detailsToCase(d, base) {
     slaDays,
     version: d.version ?? base.version,
     events,
-    evidence: (d.evidence || []).map((e) => ({ name: e.original_filename || e.filename || 'evidence', size: sizeLabel(Number(e.size_bytes ?? e.sizeBytes)) })),
+    evidence: (d.evidence || []).map((e) => ({ id: e.id, name: e.original_filename || e.filename || 'evidence', size: sizeLabel(Number(e.size_bytes ?? e.sizeBytes)) })),
     resolution: lastAttempt ? {
       claimedAt: lastAttempt.submitted_at,
       remark: lastAttempt.claim_text,
       evidence: (d.evidence || []).filter((e) => e.resolution_attempt_id === lastAttempt.id)
-        .map((e) => ({ name: e.original_filename || e.filename || 'evidence', size: sizeLabel(Number(e.size_bytes ?? e.sizeBytes)) })),
+        .map((e) => ({ id: e.id, name: e.original_filename || e.filename || 'evidence', size: sizeLabel(Number(e.size_bytes ?? e.sizeBytes)) })),
     } : null,
     verification: lastVerification ? {
       outcome: lastVerification.outcome === 'ACCEPT' ? 'verified' : 'disputed',
@@ -180,6 +180,23 @@ function CasePanel({ g, onBack, onRefresh }) {
   const noteErr = note.trim() && looksUnsafe(note) ? 'Remove links or code from the action note.' : ''
   const remarkErr = validateRemark(remark)
   const displayId = g.trackingId || g.id
+
+  const downloadEvidence = async (evidenceId, name) => {
+    setError('')
+    try {
+      const blob = await apiRequest('/api/evidence/' + encodeURIComponent(evidenceId), { responseType: 'blob' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = name || 'evidence'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setError(err?.message || 'The file could not be downloaded.')
+    }
+  }
 
   const checkLiveFile = (file) => {
     if (!file) return ''
@@ -410,9 +427,10 @@ function CasePanel({ g, onBack, onRefresh }) {
         <div className="mt-6">
           <p className="text-[14px] font-bold text-ink">Evidence on record</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {[...(g.evidence || []), ...(g.resolution?.evidence || [])].map((f, i) => (
-              <span key={f.name + i} className="inline-flex items-center gap-2 rounded-full border border-line bg-bg px-3 py-2 text-[12.5px] font-medium text-ink">
+            {[...(g.evidence || []), ...(g.resolution?.evidence || [])].filter((f, i, list) => list.findIndex((x) => x.id && x.id === f.id) === i).map((f, i) => (
+              <span key={(f.id || f.name) + i} className="inline-flex items-center gap-2 rounded-full border border-line bg-bg px-3 py-2 text-[12.5px] font-medium text-ink">
                 <FileText className="h-3.5 w-3.5 text-blue" /> {f.name}{f.size ? ` · ${f.size}` : ''}
+                {f.id && <button type="button" onClick={() => { void downloadEvidence(f.id, f.name) }} aria-label={'Download ' + f.name} className="grid h-7 w-7 place-items-center rounded-full text-clay hover:bg-surface2"><Download className="h-3.5 w-3.5" /></button>}
               </span>
             ))}
           </div>

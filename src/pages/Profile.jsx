@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase } from 'lucide-react'
+import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase, BarChart3 } from 'lucide-react'
 import { useApp, derive, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { StatusBadge } from '../components/ui.jsx'
@@ -56,6 +56,8 @@ export default function Profile({ onLogin }) {
   const user = state.user
   const account = session.user
   const liveCitizen = account?.role === 'CITIZEN'
+  const isStaff = !!account && account.role !== 'CITIZEN'
+  const canUseNotifications = !account || account.role === 'CITIZEN' || account.role === 'OFFICER' || account.role === 'ASSIGNER'
   const [liveComplaints, setLiveComplaints] = useState({ status: 'idle', items: [], total: 0 })
   const [notifications, setNotifications] = useState({ status: 'idle', items: [], unread: 0, error: '' })
 
@@ -182,7 +184,7 @@ export default function Profile({ onLogin }) {
               </div>
             )}
 
-            <button onClick={() => toggle('complaints')} className="mt-4 flex w-full flex-col rounded-[24px] border border-line bg-bg p-5 text-left">
+            {!isStaff && <button onClick={() => toggle('complaints')} className="mt-4 flex w-full flex-col rounded-[24px] border border-line bg-bg p-5 text-left">
               <div className="flex items-center justify-between">
                 <span className="text-[15px] font-bold text-ink">Your Activity</span>
                 <ArrowRight className="h-4 w-4 text-muted" />
@@ -201,14 +203,14 @@ export default function Profile({ onLogin }) {
                   <p className="mt-1 text-[12px] text-muted">In Progress</p>
                 </div>
               </div>
-            </button>
+            </button>}
           </div>
         </aside>
 
         {/* RIGHT: menu */}
         <section className="min-w-0">
           <div className="rounded-[28px] border border-line bg-surface px-5 shadow-card md:px-7">
-            <Row icon={ClipboardList} label="My Complaints" open={open === 'complaints'} onClick={() => toggle('complaints')}>
+            {!isStaff && <Row icon={ClipboardList} label="My Complaints" open={open === 'complaints'} onClick={() => toggle('complaints')}>
               {liveCitizen && liveComplaints.status === 'loading' && <p className="py-3 text-[13px] text-muted">Loading your grievances...</p>}
               {liveCitizen && liveComplaints.status === 'error' && (
                 <div className="rounded-2xl border border-danger/30 bg-bg p-3">
@@ -235,11 +237,13 @@ export default function Profile({ onLogin }) {
                   ))}
                 </div>
               )}
-            </Row>
+            </Row>}
 
-            <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />
+            {(!account || account.role === 'OFFICER') && <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />}
+            {account?.role === 'ASSIGNER' && <Row icon={Briefcase} label="Assignments & Escalations" href="#/assignments" />}
+            {account?.role === 'OVERSIGHT' && <Row icon={BarChart3} label="Public Transparency" href="#/transparency" />}
 
-            <Row icon={Bell} label="Notifications" badge={unreadCount} open={open === 'notifications'} onClick={() => toggle('notifications')}>
+            {canUseNotifications && <Row icon={Bell} label="Notifications" badge={unreadCount} open={open === 'notifications'} onClick={() => toggle('notifications')}>
               {account?.id ? (
                 <div className="space-y-2">
                   {notifications.status === 'loading' && notifications.items.length === 0 && <p className="py-2 text-[13px] text-muted">Loading notifications...</p>}
@@ -290,7 +294,7 @@ export default function Profile({ onLogin }) {
                   <p className="pt-1 text-[11.5px] text-muted">Sign in to see live updates for your account.</p>
                 </div>
               )}
-            </Row>
+            </Row>}
 
             <Row icon={Settings} label="Settings" open={open === 'settings'} onClick={() => toggle('settings')}>
               <div className="space-y-2">
@@ -300,17 +304,21 @@ export default function Profile({ onLogin }) {
                     <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ' + (dark ? 'left-[22px]' : 'left-0.5')} />
                   </span>
                 </button>
-                <button
-                  onClick={() => {
-                    dispatch({ type: 'RESET' })
-                    setOpen('')
-                  }}
-                  className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-ink"
-                >
-                  <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset local demo examples</span>
-                  <ChevronRight className="h-4 w-4 text-muted" />
-                </button>
-                <p className="px-1 text-[10.5px] leading-relaxed text-muted">This resets local prototype examples only. It does not change server grievances.</p>
+                {!user.signedIn && (
+                  <>
+                    <button
+                      onClick={() => {
+                        dispatch({ type: 'RESET' })
+                        setOpen('')
+                      }}
+                      className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-ink"
+                    >
+                      <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset local demo examples</span>
+                      <ChevronRight className="h-4 w-4 text-muted" />
+                    </button>
+                    <p className="px-1 text-[10.5px] leading-relaxed text-muted">This resets local prototype examples only. It does not change server grievances.</p>
+                  </>
+                )}
                 {user.signedIn && (
                   <button
                     onClick={() => {
@@ -339,17 +347,17 @@ export default function Profile({ onLogin }) {
               </a>
             </Row>
 
-            <Row icon={HelpCircle} label="Help & Support" open={open === 'help'} onClick={() => toggle('help')}>
+            {!isStaff && <Row icon={HelpCircle} label="Help & Support" open={open === 'help'} onClick={() => toggle('help')}>
               <div className="space-y-3 text-[13px] leading-relaxed text-muted">
                 <p><strong className="text-ink">How do I track a complaint?</strong> Open Track and enter your tracking ID, like GR-2026-78432.</p>
                 <p><strong className="text-ink">Why does my case say Resolved but not Verified?</strong> The officer has claimed a fix. Only your confirmation changes it to Verified Resolved.</p>
                 <p><strong className="text-ink">What if the fix is not real?</strong> Open the complaint and choose “No, still not fixed”. The case reopens and the dispute stays in history.</p>
                 <p className="text-[12px]">Prototype help line: 1800-DEMO-LOOP · Team Paradox, Incursion 2027.</p>
               </div>
-            </Row>
+            </Row>}
           </div>
 
-          <div className="mt-4 hidden gap-4 lg:grid lg:grid-cols-2">
+          {!isStaff && <div className="mt-4 hidden gap-4 lg:grid lg:grid-cols-2">
             <div className="rounded-[24px] border border-line bg-surface p-5 shadow-card">
               <p className="text-[14px] font-bold text-ink">Two statuses, never merged</p>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
@@ -367,7 +375,7 @@ export default function Profile({ onLogin }) {
                 Open Track <ArrowRight className="h-3.5 w-3.5" />
               </a>
             </div>
-          </div>
+          </div>}
 
           <p className="mt-5 text-center text-[11.5px] text-muted md:text-left">The Loop · prototype with synthetic data · Team Paradox</p>
         </section>
