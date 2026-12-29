@@ -22,13 +22,32 @@ export async function runOverdueCheck(db = pool, asOf = new Date()) {
            d.followup_deadline_at AS triggered_at, d.resolution_attempt_id, 'DISPUTE_FOLLOWUP'::text AS kind
          FROM disputes d JOIN grievances g ON g.id = d.grievance_id JOIN sla_rules sr ON sr.id = g.sla_rule_id
          WHERE d.followup_deadline_at <= $1::timestamptz AND d.followup_completed_at IS NULL
+         UNION ALL
+         SELECT g.id AS grievance_id, g.sla_rule_id,
+           1 AS level,
+           ra.submitted_at + interval '24 hours' AS triggered_at,
+           ra.id AS resolution_attempt_id, 'VERIFICATION_REMINDER'::text AS kind
+         FROM resolution_attempts ra JOIN grievances g ON g.id = ra.grievance_id
+         WHERE ra.status = 'SUBMITTED' AND g.status = 'AWAITING_CITIZEN_VERIFICATION'
+           AND ra.submitted_at + interval '24 hours' <= $1::timestamptz
        )
        INSERT INTO escalations (grievance_id, sla_rule_id, resolution_attempt_id, level, kind, triggered_at)
        SELECT grievance_id, sla_rule_id, resolution_attempt_id, level, kind, triggered_at FROM due
        ON CONFLICT DO NOTHING
-       RETURNING id`,
+       RETURNING id, kind, grievance_id`,
       [asOf],
     )
+    const reminderGrievanceIds = [...new Set(created.rows.filter((row) => row.kind === 'VERIFICATION_REMINDER').map((row) => row.grievance_id))]
+    if (reminderGrievanceIds.length) {
+      await client.query(
+        `INSERT INTO notifications (recipient_user_id, grievance_id, type, payload)
+         SELECT g.citizen_id, g.id, 'VERIFICATION_REMINDER',
+           jsonb_build_object('trackingId', g.tracking_id, 'title', 'Please verify the resolution',
+             'body', g.tracking_id || ' is still waiting for your verification.')
+         FROM grievances g WHERE g.id = ANY($1::uuid[])`,
+        [reminderGrievanceIds],
+      )
+    }
     const closed = await client.query(
       `UPDATE escalations e SET status = 'CLOSED', resolved_at = GREATEST($1::timestamptz, e.triggered_at)
        WHERE e.status IN ('OPEN', 'ACKNOWLEDGED') AND NOT (
@@ -41,6 +60,11 @@ export async function runOverdueCheck(db = pool, asOf = new Date()) {
            SELECT 1 FROM disputes d
            WHERE d.resolution_attempt_id = e.resolution_attempt_id AND d.grievance_id = e.grievance_id
              AND d.followup_deadline_at <= $1::timestamptz AND d.followup_completed_at IS NULL))
+         OR
+         (e.kind = 'VERIFICATION_REMINDER' AND EXISTS (
+           SELECT 1 FROM resolution_attempts ra JOIN grievances g ON g.id = ra.grievance_id
+           WHERE ra.id = e.resolution_attempt_id AND ra.grievance_id = e.grievance_id
+             AND ra.status = 'SUBMITTED' AND g.status = 'AWAITING_CITIZEN_VERIFICATION'))
        )
        RETURNING id`,
       [asOf],

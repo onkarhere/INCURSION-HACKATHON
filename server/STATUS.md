@@ -53,7 +53,7 @@ Demo accounts: `server/src/auth/demoAccounts.js` is the shared list (two citizen
 
 Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`.
 
-Escalations: implemented. `runOverdueCheck` creates department SLA and dispute follow-up escalations by level, avoids duplicates, and closes escalations when the deadline condition ends. Assigner routes: `GET /api/assignments/escalations`, `POST /api/assignments/escalations/check`. The server runs a timer controlled by `ESCALATION_CHECK_INTERVAL_MS` (default 300000, set 0 to disable). Verification reminders are not implemented.
+Escalations: implemented. `runOverdueCheck` creates department SLA, dispute follow-up and verification reminder escalations, avoids duplicates, and closes escalations when the condition ends. A verification reminder opens when a resolution attempt is still waiting for the citizen after 24 hours. It notifies the citizen once and closes when the citizen accepts or disputes. Assigner routes: `GET /api/assignments/escalations`, `POST /api/assignments/escalations/check`. The server runs a timer controlled by `ESCALATION_CHECK_INTERVAL_MS` (default 300000, set 0 to disable).
 
 Demo cases: `npm run db:seed-demo` (development only, idempotent) loads 42 synthetic grievances, 7 per department, covering all categories and all statuses. It includes assignment and transfer history, officer actions, resolution attempts, disputes, rework, citizen verification, evidence files, notifications, audit events, open and closed escalations, and three months of history for the transparency charts. Demo tracking IDs are `GR-<year>-90001` to `GR-<year>-90042`.
 
@@ -73,7 +73,8 @@ Demo cases: `npm run db:seed-demo` (development only, idempotent) loads 42 synth
 - Migrations, seed, and demo accounts are applied.
 - `server/.env` is ignored by Git and holds local secrets.
 
-## Still to do for later phases
+## Current state
 
-- The Home stat cards still show fixed preview numbers. Connect them to `/api/public/transparency` if live numbers are needed.
-- Browser visual review of the live pages.
+- Home stat cards show live public transparency numbers: verified closure rate, average time to first resolution attempt, dispute rate and reporting department count.
+- Browser check done on desktop and phone width for guest, citizen, assigner and officer accounts.
+- Release steps that need a decision: merge `backend-foundation` to `main`, host the backend publicly, publish production, and rotate the Supabase database password.

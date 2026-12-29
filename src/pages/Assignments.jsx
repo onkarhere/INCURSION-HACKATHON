@@ -446,7 +446,7 @@ export default function Assignments() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13.5px] font-semibold text-ink">{item.title}</p>
                   <p className="truncate text-[11.5px] text-muted">{item.trackingId} · {categoryName(item.category)} · {item.department || 'Unassigned'}</p>
-                  <p className="mt-0.5 text-[11px] text-muted">{item.kind === 'DISPUTE_FOLLOWUP' ? 'Dispute follow-up' : 'Department deadline'} · Level {item.level} · Triggered {displayDate(item.triggeredAt)}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">{item.kind === 'DISPUTE_FOLLOWUP' ? 'Dispute follow-up' : item.kind === 'VERIFICATION_REMINDER' ? 'Verification reminder' : 'Department deadline'} · Level {item.level} · Triggered {displayDate(item.triggeredAt)}</p>
                 </div>
                 <span className={'rounded-full px-3 py-1 text-[11.5px] font-semibold ' + (item.status === 'OPEN' ? 'bg-dangersoft text-danger' : item.status === 'ACKNOWLEDGED' ? 'bg-ambersoft text-amber' : 'bg-sagesoft text-sage')}>{item.status}</span>
               </div>
