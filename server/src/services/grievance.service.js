@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { pool } from '../config/database.js'
+import { createNotification } from './notification.service.js'
 
 export class ServiceError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code }
@@ -49,10 +50,54 @@ export async function fileGrievance(userId, input, db = pool, requestId = null) 
        VALUES ($1,$2,'GRIEVANCE_FILED','GRIEVANCE',$3::jsonb,$4)`,
       [inserted.id, userId, JSON.stringify({ publicTitle: 'Grievance filed.', publicNote: 'Your grievance was filed.' }), requestId],
     )
+    let status = inserted.status
+    let version = 1
+    let officer = null
+    if (input.autoAssign) {
+      const officerRow = await client.query(
+        `SELECT o.user_id, o.display_name FROM officers o JOIN users u ON u.id = o.user_id
+         WHERE o.department_id = $1 AND o.is_active AND u.is_active AND u.role = 'OFFICER'
+         ORDER BY o.created_at, o.user_id LIMIT 1`,
+        [route.rows[0].department_id],
+      )
+      const actorRow = await client.query(
+        `SELECT id FROM users WHERE role IN ('ASSIGNER','ADMIN') AND is_active ORDER BY created_at, id LIMIT 1`,
+      )
+      if (officerRow.rowCount && actorRow.rowCount) {
+        const assignmentId = randomUUID()
+        await client.query(
+          'INSERT INTO assignments (id, grievance_id, department_id, officer_id, assigned_by) VALUES ($1,$2,$3,$4,$5)',
+          [assignmentId, inserted.id, route.rows[0].department_id, officerRow.rows[0].user_id, actorRow.rows[0].id],
+        )
+        const updated = await client.query(
+          `UPDATE grievances SET status = 'ASSIGNED', department_id = $2, current_officer_id = $3, current_assignment_id = $4,
+             sla_started_at = now(), sla_deadline_at = now() + make_interval(hours => sr.resolution_hours),
+             sla_duration_hours = sr.resolution_hours, version = version + 1
+           FROM sla_rules sr WHERE grievances.id = $1 AND sr.id = grievances.sla_rule_id
+           RETURNING version`,
+          [inserted.id, route.rows[0].department_id, officerRow.rows[0].user_id, assignmentId],
+        )
+        await client.query(
+          `INSERT INTO audit_events (grievance_id, actor_user_id, event_type, entity_type, entity_id, metadata, request_id)
+           VALUES ($1,$2,'ASSIGNED','ASSIGNMENT',$3,$4::jsonb,$5)`,
+          [inserted.id, actorRow.rows[0].id, assignmentId,
+            JSON.stringify({ department: null, publicTitle: 'Assigned to department', publicNote: 'The case was assigned for review.' }), requestId],
+        )
+        await createNotification(client, {
+          recipientId: officerRow.rows[0].user_id,
+          grievanceId: inserted.id,
+          type: 'GRIEVANCE_ASSIGNED',
+          payload: { trackingId: inserted.tracking_id, title: 'New grievance assigned', body: `${inserted.tracking_id} is now assigned to you.` },
+        })
+        status = 'ASSIGNED'
+        version = updated.rows[0].version
+        officer = { id: officerRow.rows[0].user_id, name: officerRow.rows[0].display_name }
+      }
+    }
     await client.query('COMMIT')
-    return { id: inserted.id, trackingId: inserted.tracking_id, status: inserted.status, category: inserted.category,
+    return { id: inserted.id, trackingId: inserted.tracking_id, status, category: inserted.category,
       title: inserted.title, description: inserted.description, department: route.rows[0].department,
-      createdAt: inserted.created_at, version: 1 }
+      officer, createdAt: inserted.created_at, version }
   } catch (error) {
     await client.query('ROLLBACK')
     throw error

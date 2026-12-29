@@ -14,7 +14,8 @@ const asyncRoute = (fn) => (req,res,next) => Promise.resolve(fn(req,res,next)).c
 const error = (res, req, status, code, message) => sendAuthError(res,status,code,message,req.requestId)
 
 function validFiling(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => !['category','title','description','location'].includes(k))) return false
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => !['category','title','description','location','autoAssign'].includes(k))) return false
+  if (body.autoAssign !== undefined && typeof body.autoAssign !== 'boolean') return false
   if (!CATEGORIES.has(body.category) || typeof body.title !== 'string' || body.title.trim().length < 1 || body.title.trim().length > 200
     || typeof body.description !== 'string' || body.description.trim().length < 10 || body.description.trim().length > 5000) return false
   const loc = body.location

@@ -45,9 +45,11 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, and live Profile complaints and notifications. Officer and assigner workspaces, complaint details and transparency are still local demo data for now.
+Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, live Officer workspace, and live Profile complaints and notifications. Assigner workspace and escalations, complaint details and transparency are still local demo data for now.
 
-Demo accounts: `server/src/auth/demoAccounts.js` is the shared list (two citizens, PMC officer, MSEDCL officer, assigner, oversight). `auth:provision-demos` creates or updates them with friendly display names. `GET /api/auth/demo-accounts` lists them and `POST /api/auth/demo-login` signs in with `{ account: key }`. Both routes return 404 in production.
+Auto-routing: `POST /api/grievances` accepts an optional `autoAssign: true` flag (the filing UI sends it). The server then assigns the case to the first active officer of the routed department, using an active ASSIGNER/ADMIN as the assignment actor. It starts the SLA clock, writes the ASSIGNED audit event and notifies the officer. If no officer or actor exists, the case stays FILED.
+
+Demo accounts: `server/src/auth/demoAccounts.js` is the shared list (two citizens, officers for PMC, WSB, MSEDCL, SWD, TP and GA, assigner, oversight). `auth:provision-demos` creates or updates them with friendly display names. `GET /api/auth/demo-accounts` lists them and `POST /api/auth/demo-login` signs in with `{ account: key }`. Both routes return 404 in production.
 
 Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`.
 

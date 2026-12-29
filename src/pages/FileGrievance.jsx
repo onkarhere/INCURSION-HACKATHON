@@ -431,6 +431,7 @@ export default function FileGrievance({ onLogin }) {
             title: cleanLine(title) || (cat.label + ' Issue'),
             description: cleanInput(description).trim(),
             location,
+            autoAssign: true,
           },
         })
         const data = envelope?.data

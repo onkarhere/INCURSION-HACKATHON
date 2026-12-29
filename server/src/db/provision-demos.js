@@ -9,7 +9,7 @@ if (env.nodeEnv !== 'development') throw new Error('Synthetic demo accounts can 
 
 const passwords = demoAccounts.map((account) => process.env[account.passwordKey])
 if (passwords.some((password) => typeof password !== 'string' || Buffer.byteLength(password, 'utf8') < 12 || Buffer.byteLength(password, 'utf8') > 72)) {
-  throw new Error('Set a unique 12–72 byte password for each DEMO_*_PASSWORD variable, including DEMO_CITIZEN2_PASSWORD and DEMO_MSEDCL_OFFICER_PASSWORD, in the ignored server/.env file.')
+  throw new Error('Set a unique 12–72 byte password for each DEMO_*_PASSWORD variable in the ignored server/.env file.')
 }
 if (new Set(passwords).size !== passwords.length) throw new Error('Each demo account must have a different password.')
 

@@ -223,7 +223,7 @@ function LoginSheet({ open, onClose }) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[15px] font-semibold text-ink">{account.name}</span>
                 <span className="block truncate text-[12px] font-medium text-clay">
-                  {account.roleLabel}{account.department && account.department !== account.roleLabel ? ' · ' + account.department : ''}
+                  {account.roleLabel}
                 </span>
                 <span className="block truncate text-[11.5px] text-muted">{account.email}</span>
               </span>
@@ -255,7 +255,7 @@ export default function App() {
   else if (seg[0] === 'complaint') page = <ComplaintDetails id={safeDecode(seg[1])} />
   else if (route === 'transparency') page = <Transparency />
   else if (route === 'profile') page = <Profile onLogin={openLogin} />
-  else if (seg[0] === 'officer') page = <Officer id={safeDecode(seg[1])} />
+  else if (seg[0] === 'officer') page = <Officer id={safeDecode(seg[1])} onLogin={openLogin} />
   else page = <Home onLogin={openLogin} />
 
   const onAbout = () => {
