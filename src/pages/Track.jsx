@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Search, ArrowRight, Check, MoreHorizontal, CalendarDays, FileText, FastForward, ShieldAlert, ShieldCheck, Clock, MapPin } from 'lucide-react'
+import { ArrowLeft, Search, ArrowRight, Check, MoreHorizontal, CalendarDays, FileText, ShieldAlert, ShieldCheck, Clock, MapPin } from 'lucide-react'
 import { useApp, fmtDate, slaInfo, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { StatusStamp, Btn, SectionLabel, FieldError } from '../components/ui.jsx'
@@ -37,8 +37,7 @@ function mapPublicGrievance(data) {
   }
 }
 
-function SearchPanel({ go }) {
-  const { state } = useApp()
+function SearchPanel({ go, recent, recentStatus, signedIn }) {
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const submit = (e) => {
@@ -51,7 +50,7 @@ function SearchPanel({ go }) {
     setErr('')
     go(cleanInput(q).trim().toUpperCase())
   }
-  const sorted = [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
+  const sorted = recent
   return (
     <>
       <div className="flex items-center gap-3">
@@ -87,26 +86,35 @@ function SearchPanel({ go }) {
       <FieldError className="px-4">{err}</FieldError>
 
       <h2 className="mt-7 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-muted md:mt-6">Your Recent Complaints</h2>
-      <div className="no-scrollbar mt-3 space-y-2.5 md:max-h-[430px] md:overflow-y-auto md:pr-0.5 lg:max-h-[520px]">
-        {sorted.map((g) => (
-          <a key={g.id} href={'#/track/' + g.id} className={'flex items-center gap-3 rounded-2xl border p-3 transition hover:border-clay/50 ' + (g.featured ? 'border-clay/50 bg-[var(--amber-soft)]' : 'border-line bg-bg')}>
-            <div className="h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-              <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
-              <p className="truncate text-[11.5px] text-muted">{g.id} · {timeAgo(g.lastUpdateAt)}</p>
-            </div>
-            <StatusStamp status={g.status} className="shrink-0 px-2 py-0.5 text-[9.5px] tracking-[0.12em]" />
-          </a>
-        ))}
-      </div>
+      {!signedIn && (
+        <p className="mt-3 rounded-2xl border border-line bg-bg p-4 text-[13px] leading-relaxed text-muted">
+          <a href="#/profile" className="font-semibold text-clay hover:underline">Sign in</a> to see your recent complaints.
+        </p>
+      )}
+      {signedIn && recentStatus === 'loading' && sorted.length === 0 && <p className="mt-3 text-[13px] text-muted">Loading your complaints...</p>}
+      {signedIn && recentStatus === 'error' && <p className="mt-3 text-[13px] text-danger">Your recent complaints could not be loaded.</p>}
+      {signedIn && recentStatus === 'ready' && sorted.length === 0 && <p className="mt-3 text-[13px] text-muted">No complaints filed yet.</p>}
+      {sorted.length > 0 && (
+        <div className="no-scrollbar mt-3 space-y-2.5 md:max-h-[430px] md:overflow-y-auto md:pr-0.5 lg:max-h-[520px]">
+          {sorted.map((g) => (
+            <a key={g.id} href={'#/track/' + g.id} className={'flex items-center gap-3 rounded-2xl border p-3 transition hover:border-clay/50 ' + (g.featured ? 'border-clay/50 bg-[var(--amber-soft)]' : 'border-line bg-bg')}>
+              <div className="h-11 w-12 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
+                <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
+                <p className="truncate text-[11.5px] text-muted">{g.id} · {timeAgo(g.lastUpdateAt)}</p>
+              </div>
+              <StatusStamp status={g.status} className="shrink-0 px-2 py-0.5 text-[9.5px] tracking-[0.12em]" />
+            </a>
+          ))}
+        </div>
+      )}
     </>
   )
 }
 
 function TrackDetail({ g }) {
-  const { dispatch } = useApp()
   const sla = slaInfo(g)
   const isAwaiting = g.status === 'resolved'
   const lastIdx = g.events.length - 1
@@ -186,16 +194,10 @@ function TrackDetail({ g }) {
                     </button>
                   </div>
                 )}
-                {highlighted && !isAwaiting && !g.public && g.status !== 'disputed' && g.status !== 'verified' && (
-                  <div className="mt-3 rounded-2xl bg-[var(--amber-soft)] p-4">
-                    <p className="text-[13px] leading-relaxed text-ink">The department is working on this case. This demo button plays the officer’s next step.</p>
-                    <button
-                      onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                      className="mt-3 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-brandink transition hover:opacity-90 sm:w-auto"
-                    >
-                      <FastForward className="h-4 w-4" /> Simulate officer update (demo)
-                    </button>
-                  </div>
+                {highlighted && !isAwaiting && g.status !== 'disputed' && g.status !== 'verified' && (
+                  <p className="mt-2 rounded-2xl bg-[var(--amber-soft)] p-3 text-[12.5px] leading-relaxed text-ink">
+                    The department is working on this case. The timeline will update when the officer records an action.
+                  </p>
                 )}
               </div>
             </li>
@@ -230,14 +232,6 @@ function TrackDetail({ g }) {
                 </p>
               </div>
             </div>
-            {active && !g.public && (
-              <button
-                onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                className="mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-brandink transition hover:opacity-90 sm:w-auto"
-              >
-                <FastForward className="h-4 w-4" /> Simulate officer re-inspection (demo)
-              </button>
-            )}
           </div>
         )}
 
@@ -300,12 +294,13 @@ function NotFound({ id }) {
 }
 
 export default function Track({ id }) {
-  const { state } = useApp()
-  const local = id ? state.grievances.find((x) => x.id.toUpperCase() === id.toUpperCase()) : null
+  const { session, apiRequest } = useApp()
+  const signedIn = session.user?.role === 'CITIZEN'
   const [live, setLive] = useState({ key: '', status: 'idle', data: null })
+  const [recent, setRecent] = useState({ status: 'idle', items: [] })
 
   useEffect(() => {
-    if (!id || local) return
+    if (!id) return
     let cancelled = false
     setLive({ key: id, status: 'loading', data: null })
     apiRequest('/api/public/grievances/' + encodeURIComponent(id), { authenticated: false, retryOnUnauthorized: false })
@@ -316,17 +311,42 @@ export default function Track({ id }) {
         if (!cancelled) setLive({ key: id, status: 'missing', data: null })
       })
     return () => { cancelled = true }
-  }, [id, local])
+  }, [id, apiRequest])
+
+  useEffect(() => {
+    if (!signedIn) {
+      setRecent({ status: 'idle', items: [] })
+      return
+    }
+    let cancelled = false
+    setRecent({ status: 'loading', items: [] })
+    apiRequest('/api/grievances/mine?limit=10')
+      .then((envelope) => {
+        if (cancelled) return
+        const items = (envelope?.data?.items || []).map((item) => ({
+          id: item.trackingId,
+          title: item.title,
+          status: STATUS_MAP[item.status] || 'filed',
+          lastUpdateAt: item.updatedAt || item.createdAt,
+          image: null,
+        }))
+        setRecent({ status: 'ready', items })
+      })
+      .catch(() => {
+        if (!cancelled) setRecent({ status: 'error', items: [] })
+      })
+    return () => { cancelled = true }
+  }, [signedIn, apiRequest])
 
   const liveReady = live.key === id
-  const g = local || (liveReady ? live.data : null)
+  const g = liveReady ? live.data : null
   const showDetail = !!id
 
   return (
     <div className="mx-auto w-full max-w-[1200px] pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
       <div className="grid items-start gap-5 md:grid-cols-[300px_1fr] lg:grid-cols-[370px_1fr] lg:gap-6">
         <aside className={(showDetail ? 'hidden md:block ' : '') + 'min-w-0 rounded-[28px] border border-line bg-surface p-5 shadow-card md:sticky md:top-[86px] md:p-6'}>
-          <SearchPanel go={(v) => navigate('track/' + v)} />
+          <SearchPanel go={(v) => navigate('track/' + v)} recent={recent.items} recentStatus={recent.status} signedIn={signedIn} />
         </aside>
         <section className={(showDetail ? '' : 'hidden md:block ') + 'min-w-0 rounded-[28px] border border-line bg-surface p-5 shadow-card md:p-7 lg:p-9'}>
           {g

@@ -56,7 +56,7 @@ The backend tests create and drop temporary schemas in the configured database. 
 
 ## Notes
 
-- The frontend keeps the preview-site UI and is being reconnected to the live API in Phase 3. Sign-in uses a one-click demo account picker (two citizens, officers for each of the six departments, assigner and oversight). Public tracking, live grievance filing, live Officer workspace with evidence upload, live Profile, live Complaint Details with citizen verify/dispute, live Assigner workspace with escalations, and live Transparency are connected. New complaints filed from the UI go straight to the officer of the matching department.
+- The frontend keeps the preview-site UI and uses the live API. Sign-in uses a one-click demo account picker (two citizens, officers for each of the six departments, assigner and oversight). Public tracking, live grievance filing, live Officer workspace with evidence upload, live Profile, live Complaint Details with citizen verify/dispute, live Assigner workspace with escalations, and live Transparency are connected. New complaints filed from the UI go straight to the officer of the matching department. Citizen pages (Home, Track, Complaint Details, Profile) no longer use local demo data or simulation buttons: guests see sign-in prompts, and signed-in citizens see their live complaints.
 - Demo sign-in routes are available only when `NODE_ENV` is not `production`. Passwords stay in `server/.env`.
 - Backend state and remaining work are in `server/STATUS.md`.
 - Never commit `server/.env` or any database password.

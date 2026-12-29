@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase, BarChart3 } from 'lucide-react'
-import { useApp, derive, timeAgo } from '../store.jsx'
+import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, LogOut, Check, Briefcase, BarChart3 } from 'lucide-react'
+import { useApp, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { StatusBadge } from '../components/ui.jsx'
 import { CATEGORIES } from '../data.js'
@@ -50,7 +50,6 @@ function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
 
 export default function Profile({ onLogin }) {
   const { state, dispatch, signOut, session, apiRequest } = useApp()
-  const d = derive(state)
   const [open, setOpen] = useState('')
   const dark = state.theme === 'dark'
   const user = state.user
@@ -129,24 +128,19 @@ export default function Profile({ onLogin }) {
   const toggle = (key) => {
     const next = open === key ? '' : key
     setOpen(next)
-    if (next === 'notifications') {
-      if (account?.id) void loadNotifications()
-      else if (d.unread > 0) dispatch({ type: 'READ_NOTIFICATIONS' })
-    }
+    if (next === 'notifications' && account?.id) void loadNotifications()
   }
 
   const liveItems = liveComplaints.items.map(mapLiveGrievance)
-  const complaints = liveCitizen ? liveItems : account ? [] : [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
+  const complaints = liveCitizen ? liveItems : []
   const stats = liveCitizen
     ? {
         total: liveComplaints.total,
         verified: liveItems.filter((g) => g.status === 'verified').length,
         active: Math.max(0, liveComplaints.total - liveItems.filter((g) => g.status === 'verified').length),
       }
-    : account
-      ? { total: 0, verified: 0, active: 0 }
-      : { total: d.total, verified: d.verified, active: d.active }
-  const unreadCount = account?.id ? notifications.unread : d.unread
+    : { total: 0, verified: 0, active: 0 }
+  const unreadCount = account?.id ? notifications.unread : 0
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
@@ -175,11 +169,11 @@ export default function Profile({ onLogin }) {
             <p className="mt-1.5 inline-flex items-center rounded-full bg-surface2 px-2.5 py-1 text-[11px] font-semibold text-muted">
               {user.signedIn
                 ? (user.role === 'officer' ? 'Officer' : user.role === 'assigner' ? 'Assigner' : user.role === 'oversight' ? 'Oversight' : 'Citizen')
-                : 'Citizen role (demo)'}
+                : 'Guest'}
             </p>
             {!user.signedIn && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
-                <p className="text-[13px] text-muted">Demo citizen profile.</p>
+                <p className="text-[13px] text-muted">Sign in to file and track grievances.</p>
                 <button onClick={onLogin} className="min-h-[40px] rounded-full bg-brand px-5 text-[13px] font-semibold text-brandink hover:opacity-90">Sign in</button>
               </div>
             )}
@@ -219,7 +213,7 @@ export default function Profile({ onLogin }) {
                 </div>
               )}
               {account && !liveCitizen && <p className="py-3 text-[13px] text-muted">Personal complaints are available for citizen accounts.</p>}
-              {!account && complaints.length === 0 && <p className="py-3 text-[13px] text-muted">No local examples yet.</p>}
+              {!account && <p className="py-3 text-[13px] text-muted">Sign in to see your complaints.</p>}
               {liveCitizen && liveComplaints.status === 'ready' && complaints.length === 0 && <p className="py-3 text-[13px] text-muted">No grievances filed yet.</p>}
               {complaints.length > 0 && (
                 <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
@@ -280,19 +274,7 @@ export default function Profile({ onLogin }) {
                   )}
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {state.notifications.length === 0 && <p className="text-[13px] text-muted">No notifications yet.</p>}
-                  {state.notifications.map((n) => (
-                    <div key={n.id} className="flex items-start gap-3 rounded-2xl border border-line bg-bg p-3">
-                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-clay" />
-                      <div>
-                        <p className="text-[13px] leading-relaxed text-ink">{n.text}</p>
-                        <p className="mt-0.5 text-[11px] text-muted">The Loop updates</p>
-                      </div>
-                    </div>
-                  ))}
-                  <p className="pt-1 text-[11.5px] text-muted">Sign in to see live updates for your account.</p>
-                </div>
+                <p className="py-2 text-[13px] text-muted">Sign in to see live updates for your account.</p>
               )}
             </Row>}
 
@@ -304,21 +286,6 @@ export default function Profile({ onLogin }) {
                     <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ' + (dark ? 'left-[22px]' : 'left-0.5')} />
                   </span>
                 </button>
-                {!user.signedIn && (
-                  <>
-                    <button
-                      onClick={() => {
-                        dispatch({ type: 'RESET' })
-                        setOpen('')
-                      }}
-                      className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-ink"
-                    >
-                      <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset local demo examples</span>
-                      <ChevronRight className="h-4 w-4 text-muted" />
-                    </button>
-                    <p className="px-1 text-[10.5px] leading-relaxed text-muted">This resets local prototype examples only. It does not change server grievances.</p>
-                  </>
-                )}
                 {user.signedIn && (
                   <button
                     onClick={() => {

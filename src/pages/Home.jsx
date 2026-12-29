@@ -1,7 +1,18 @@
+import { useEffect, useState } from 'react'
 import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Bell, Sun, Moon } from 'lucide-react'
-import { useApp, derive, timeAgo } from '../store.jsx'
+import { useApp, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
+import { CATEGORIES } from '../data.js'
 import { CountUp, StatusStamp, SectionLabel, Logo, useMediaQuery } from '../components/ui.jsx'
+
+const UI_STATUS = {
+  FILED: 'filed',
+  ASSIGNED: 'assigned',
+  IN_PROGRESS: 'in_progress',
+  AWAITING_CITIZEN_VERIFICATION: 'resolved',
+  DISPUTED: 'disputed',
+  VERIFIED_RESOLVED: 'verified',
+}
 
 const STEPS = [
   {
@@ -128,7 +139,7 @@ function activitySub(g) {
 
 function ActivityRow({ g, mobile = false }) {
   return (
-    <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
+    <a href={g.href || '#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
       <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
         <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition group-hover:scale-105" />
       </div>
@@ -157,12 +168,48 @@ function ActivityList({ items, mobile = false }) {
   )
 }
 
+function ActivityCard({ signedIn, status, items, mobile = false }) {
+  if (items.length > 0) return <ActivityList items={items} mobile={mobile} />
+  const text = !signedIn
+    ? <><a href="#/profile" className="font-semibold text-clay hover:underline">Sign in</a> to see your recent complaints.</>
+    : status === 'loading' ? 'Loading your recent complaints...'
+    : status === 'error' ? 'Your recent complaints could not be loaded.'
+    : 'No complaints filed yet.'
+  return <p className="py-6 text-center text-[13px] leading-relaxed text-muted">{text}</p>
+}
+
 export default function Home({ onLogin }) {
-  const { state, dispatch } = useApp()
-  const d = derive(state)
-  const recent = d.recent
+  const { state, dispatch, session, apiRequest } = useApp()
+  const signedIn = session.user?.role === 'CITIZEN'
+  const [recent, setRecent] = useState({ status: 'idle', items: [] })
   const dark = state.theme === 'dark'
   const isDesktop = useMediaQuery('(min-width: 768px)')
+
+  useEffect(() => {
+    if (!signedIn) {
+      setRecent({ status: 'idle', items: [] })
+      return
+    }
+    let cancelled = false
+    setRecent({ status: 'loading', items: [] })
+    apiRequest('/api/grievances/mine?limit=3')
+      .then((envelope) => {
+        if (cancelled) return
+        const items = (envelope?.data?.items || []).map((item) => ({
+          id: item.id,
+          title: item.title,
+          status: UI_STATUS[item.status] || 'filed',
+          lastUpdateAt: item.updatedAt || item.createdAt,
+          image: CATEGORIES.find((category) => category.id === item.category)?.image || '/img/thumb-road.jpg',
+          href: '#/complaint/' + item.id,
+        }))
+        setRecent({ status: 'ready', items })
+      })
+      .catch(() => {
+        if (!cancelled) setRecent({ status: 'error', items: [] })
+      })
+    return () => { cancelled = true }
+  }, [signedIn, apiRequest])
 
   // Render only the active layout. This halves the DOM and avoids hidden observers.
   if (!isDesktop) {
@@ -232,7 +279,7 @@ export default function Home({ onLogin }) {
               View all <ArrowRight className="h-3.5 w-3.5" />
             </a>
           </div>
-          <ActivityList items={recent} mobile />
+          <ActivityCard signedIn={signedIn} status={recent.status} items={recent.items} mobile />
         </div>
       </div>
     )
@@ -350,7 +397,7 @@ export default function Home({ onLogin }) {
                 </a>
               </div>
               <div className="mt-3">
-                <ActivityList items={recent} />
+                <ActivityCard signedIn={signedIn} status={recent.status} items={recent.items} />
               </div>
             </div>
 

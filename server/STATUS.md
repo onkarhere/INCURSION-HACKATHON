@@ -45,7 +45,7 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, live Officer workspace with evidence upload, live Profile complaints and notifications, live Complaint Details with citizen verify/dispute, live Assigner workspace with escalations, and live Transparency.
+Frontend: restored from `main` to match the earlier preview site. Phase 3 connected one-click demo sign-in, live public tracking, live grievance filing, live Officer workspace with evidence upload, live Profile complaints and notifications, live Complaint Details with citizen verify/dispute, live Assigner workspace with escalations, and live Transparency. Phase 4 removed the remaining local demo data and simulation buttons from citizen pages: Track, Complaint Details, Profile and Home now use live data only, and guests see sign-in prompts.
 
 Auto-routing: `POST /api/grievances` accepts an optional `autoAssign: true` flag (the filing UI sends it). The server then assigns the case to the first active officer of the routed department, using an active ASSIGNER/ADMIN as the assignment actor. It starts the SLA clock, writes the ASSIGNED audit event and notifies the officer. If no officer or actor exists, the case stays FILED.
 
@@ -73,4 +73,5 @@ Escalations: implemented. `runOverdueCheck` creates department SLA and dispute f
 
 ## Still to do for later phases
 
-- Reconnect the restored preview-site frontend to the live API in Phase 3.
+- The Home stat cards still show fixed preview numbers. Connect them to `/api/public/transparency` if live numbers are needed.
+- Browser visual review of the live pages.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, User, Building2, Clock, Check, ShieldCheck, ShieldAlert, Star, FastForward, FileText, MapPin, RotateCcw, Download } from 'lucide-react'
+import { ArrowLeft, ArrowRight, User, Building2, Clock, Check, ShieldCheck, ShieldAlert, Star, FileText, MapPin, RotateCcw, Download } from 'lucide-react'
 import { useApp, fmtDate, fmtTime } from '../store.jsx'
 import { navigate } from '../router.js'
 import { Sheet, FieldError } from '../components/ui.jsx'
@@ -12,7 +12,7 @@ const PRIORITY_STYLE = {
 }
 
 function VerifySheet({ g, open, onClose, onDone }) {
-  const { dispatch, apiRequest } = useApp()
+  const { apiRequest } = useApp()
   const [rating, setRating] = useState(5)
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
@@ -25,21 +25,17 @@ function VerifySheet({ g, open, onClose, onDone }) {
     run(async () => {
       setError('')
       const text = cleanInput(note).trim()
-      if (g.live) {
-        try {
-          const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/verification`, {
-            method: 'POST',
-            body: { expectedVersion: g.version, rating, ...(text ? { comment: text } : {}) },
-          })
-          if (!res?.data) throw new Error('The server did not confirm your response.')
-        } catch (err) {
-          setError(err?.message || 'Your verification could not be saved. Try again.')
-          return false
-        }
-        onDone?.()
-      } else {
-        dispatch({ type: 'VERIFY', payload: { id: g.id, note: text, rating } })
+      try {
+        const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/verification`, {
+          method: 'POST',
+          body: { expectedVersion: g.version, rating, ...(text ? { comment: text } : {}) },
+        })
+        if (!res?.data) throw new Error('The server did not confirm your response.')
+      } catch (err) {
+        setError(err?.message || 'Your verification could not be saved. Try again.')
+        return false
       }
+      onDone?.()
       setDone(true)
       timer.current = setTimeout(() => {
         setDone(false)
@@ -97,7 +93,7 @@ function VerifySheet({ g, open, onClose, onDone }) {
 }
 
 function DisputeSheet({ g, open, onClose, onDone }) {
-  const { dispatch, apiRequest } = useApp()
+  const { apiRequest } = useApp()
   const [reason, setReason] = useState('')
   const [done, setDone] = useState(false)
   const [error, setError] = useState('')
@@ -112,22 +108,18 @@ function DisputeSheet({ g, open, onClose, onDone }) {
       if (validateReason(reason)) return false
       setError('')
       const text = cleanInput(reason).trim()
-      if (g.live) {
-        const reasonCode = /partial/i.test(text) ? 'PARTIALLY_FIXED' : /return/i.test(text) ? 'PROBLEM_RETURNED' : 'WORK_NOT_DONE'
-        try {
-          const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/disputes`, {
-            method: 'POST',
-            body: { expectedVersion: g.version, reasonCode, explanation: text },
-          })
-          if (!res?.data) throw new Error('The server did not confirm your response.')
-        } catch (err) {
-          setError(err?.message || 'Your dispute could not be saved. Try again.')
-          return false
-        }
-        onDone?.()
-      } else {
-        dispatch({ type: 'DISPUTE', payload: { id: g.id, reason: text } })
+      const reasonCode = /partial/i.test(text) ? 'PARTIALLY_FIXED' : /return/i.test(text) ? 'PROBLEM_RETURNED' : 'WORK_NOT_DONE'
+      try {
+        const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/disputes`, {
+          method: 'POST',
+          body: { expectedVersion: g.version, reasonCode, explanation: text },
+        })
+        if (!res?.data) throw new Error('The server did not confirm your response.')
+      } catch (err) {
+        setError(err?.message || 'Your dispute could not be saved. Try again.')
+        return false
       }
+      onDone?.()
       setDone(true)
       timer.current = setTimeout(() => {
         setDone(false)
@@ -244,7 +236,7 @@ function liveToCase(d) {
 }
 
 export default function ComplaintDetails({ id }) {
-  const { state, dispatch, session, apiRequest } = useApp()
+  const { session, apiRequest } = useApp()
   const isLiveId = UUID_RE.test(id || '')
   const [live, setLive] = useState({ loading: isLiveId, error: '', data: null })
   const [revision, setRevision] = useState(0)
@@ -286,7 +278,7 @@ export default function ComplaintDetails({ id }) {
     return () => { active = false }
   }, [id, isLiveId, apiRequest, revision])
 
-  const g = isLiveId ? live.data : state.grievances.find((x) => x.id.toUpperCase() === (id || '').toUpperCase())
+  const g = isLiveId ? live.data : null
 
   if (isLiveId && live.loading && !g) {
     return (
@@ -320,7 +312,7 @@ export default function ComplaintDetails({ id }) {
           </a>
           <div className="mt-8 rounded-3xl border border-line bg-surface p-8 text-center">
             <p className="font-serif text-2xl font-semibold">Complaint not found</p>
-            <p className="mt-2 text-sm text-muted">This tracking ID does not exist in the demo records.</p>
+            <p className="mt-2 text-sm text-muted">Open your complaints from Profile or search by tracking ID on the Track page.</p>
             <button onClick={() => navigate('track')} className="mt-5 min-h-[48px] rounded-full bg-brand px-6 text-sm font-semibold text-brandink">
               Search complaints
             </button>
@@ -331,7 +323,7 @@ export default function ComplaintDetails({ id }) {
   }
 
   const displayId = g.trackingId || g.id
-  const canRespond = g.live ? session?.user?.role === 'CITIZEN' : state.user.role === 'citizen'
+  const canRespond = session?.user?.role === 'CITIZEN'
   const pr = PRIORITY_STYLE[g.priority] || PRIORITY_STYLE.Medium
   const events = showAll || g.events.length <= 4 ? g.events : g.events.slice(0, 4)
   const statusLabel = { filed: 'Filed – Awaiting Assignment', assigned: 'Assigned to Officer', in_progress: 'Work in Progress', resolved: 'Awaiting Citizen Verification', verified: 'Verified Resolved', disputed: 'Closure Disputed – Under Review' }[g.status]
@@ -450,7 +442,7 @@ export default function ComplaintDetails({ id }) {
                 <p className="mt-1 text-[12px] text-muted">Claimed on {fmtDate(g.resolution?.claimedAt || g.lastUpdateAt)}. The case stays unverified until you respond.</p>
                 {!canRespond ? (
                   <p className="mt-4 rounded-2xl border border-line bg-surface px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-                    {session?.user?.role === 'CITIZEN' || state.user.role === 'citizen'
+                    {session?.user?.role === 'CITIZEN'
                       ? 'Only the citizen who filed this complaint can confirm or dispute this closure.'
                       : 'Sign in with the citizen account that filed this complaint to confirm or dispute this closure.'}
                   </p>
@@ -493,14 +485,6 @@ export default function ComplaintDetails({ id }) {
                 </div>
                 <p className="mt-2 text-[13.5px] leading-relaxed text-muted">Citizen disputed: “{g.verification?.note}”</p>
                 <p className="mt-1 text-[12px] text-muted">The case is reopened. It cannot close until the officer acts again and the citizen confirms.</p>
-                {!g.live && (
-                  <button
-                    onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                    className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
-                  >
-                    <FastForward className="h-4 w-4" /> Simulate officer re-inspection (demo)
-                  </button>
-                )}
               </div>
             )}
 
@@ -508,15 +492,7 @@ export default function ComplaintDetails({ id }) {
               <div className="rounded-[24px] border border-line bg-surface p-5">
                 <p className="text-[15px] font-bold">Not resolved yet</p>
                 <p className="mt-1 text-[13.5px] leading-relaxed text-muted">This case is still open. No closure has been claimed, so there is nothing to verify.</p>
-                {!g.live && (
-                  <button
-                    onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                    className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
-                  >
-                    <FastForward className="h-4 w-4" /> Simulate officer update (demo)
-                  </button>
-                )}
-                {state.user.role === 'officer' && (
+                {session?.user?.role === 'OFFICER' && (
                   <a href={'#/officer/' + g.id} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay">
                     Open in Officer Workspace <ArrowRight className="h-3.5 w-3.5" />
                   </a>
