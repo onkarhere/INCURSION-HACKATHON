@@ -5,11 +5,23 @@ import { fileURLToPath } from 'node:url'
 
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) })
 
-const required = ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'FRONTEND_ORIGIN']
+const connectionString = process.env.DATABASE_URL?.trim()
+const required = connectionString
+  ? ['DATABASE_URL', 'FRONTEND_ORIGIN']
+  : ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD', 'FRONTEND_ORIGIN']
 const missing = required.filter((key) => !process.env[key]?.trim())
 
 if (missing.length) {
   throw new Error(`Missing required environment variables: ${missing.join(', ')}. Copy server/.env.example to server/.env and set local values.`)
+}
+
+if (connectionString) {
+  try {
+    const parsed = new URL(connectionString)
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) throw new Error('bad protocol')
+  } catch {
+    throw new Error('DATABASE_URL must be a valid PostgreSQL connection URL.')
+  }
 }
 
 const port = Number(process.env.PORT ?? 3001)
@@ -21,7 +33,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535.')
 }
 
-if (!Number.isInteger(pgPort) || pgPort < 1 || pgPort > 65535) {
+if (!connectionString && (!Number.isInteger(pgPort) || pgPort < 1 || pgPort > 65535)) {
   throw new Error('PGPORT must be an integer between 1 and 65535.')
 }
 
@@ -48,7 +60,13 @@ export const env = Object.freeze({
   port,
   frontendOrigin,
   evidenceStorageDirectory,
-  database: Object.freeze({
+  database: Object.freeze(connectionString ? {
+    connectionString,
+    ssl: { rejectUnauthorized: false },
+    connectionTimeoutMillis: 10000,
+    idleTimeoutMillis: 30000,
+    max: 10,
+  } : {
     host: process.env.PGHOST,
     port: pgPort,
     database: process.env.PGDATABASE,

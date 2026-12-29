@@ -2,7 +2,7 @@
 
 ## Local configuration
 
-Copy `.env.example` to `.env`. Set the PostgreSQL connection values and use separate random values of at least 32 bytes for `JWT_SECRET` and `REFRESH_TOKEN_PEPPER`. `.env` is ignored by Git. Do not use the example placeholders as runtime secrets.
+Copy `.env.example` to `.env`. Set either `DATABASE_URL` (hosted PostgreSQL, such as Supabase) or the `PG*` values (local PostgreSQL), and use separate random values of at least 32 bytes for `JWT_SECRET` and `REFRESH_TOKEN_PEPPER`. When `DATABASE_URL` is set, the server uses SSL. Encode special characters in the URL password: `@` becomes `%40` and `#` becomes `%23`. If IPv4 is needed, use the Supabase session pooler host. `.env` is ignored by Git. Do not use the example placeholders as runtime secrets.
 
 Run `npm run db:migrate` before provisioning accounts. Synthetic departments and SLA reference rows can be loaded with `npm run db:seed`.
 

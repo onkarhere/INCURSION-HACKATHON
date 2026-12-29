@@ -1,0 +1,68 @@
+# Backend baseline status
+
+Date: 2026-12-29
+Branch: `backend-foundation`
+Commit: `25ecab3` ("feat: improve startup readiness and cross-tab auth")
+
+This file records the state of the backend before Phase 2 work starts.
+
+## Stack
+
+- Node.js, Express 4, PostgreSQL (`pg`), JWT, bcryptjs, multer, cookie-parser, cors, express-rate-limit.
+- Frontend: React 18, Vite 6, Tailwind 3.4, in the repository root.
+
+## Migrations (`server/migrations`)
+
+1. `001_initial_schema.sql`: users, citizens, departments, officers, sla_rules, grievances, assignments, officer_actions, resolution_attempts, citizen_verifications, disputes, evidence, notifications, audit_events, escalations.
+2. `002_lifecycle_clock_guards.sql`: guards for lifecycle times.
+3. `003_refresh_token_history.sql`: refresh token history.
+4. `004_grievance_category_routing.sql`: category to department routing.
+5. `005_optional_dispute_explanation.sql`: optional dispute explanation.
+
+Migrations are forward-only. There is no reset command.
+
+## Roles
+
+`CITIZEN`, `OFFICER`, `ASSIGNER`, `OVERSIGHT`.
+
+## Routes
+
+- `/api/auth`: `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`.
+- `/api/grievances`: `POST /` (create), `GET /mine`, `GET /:grievanceId`, `POST /:id/verification`, `POST /:id/disputes`, `POST /:id/evidence`.
+- `/api/assignments`: `GET /unassigned`, `GET /officers`, `POST /:grievanceId/assign`.
+- `/api/officer`: `GET /grievances`, `GET /grievances/:id`, `POST /grievances/:id/actions`, `POST /grievances/:id/resolution-attempts`, `POST /grievances/:id/evidence`.
+- `/api/public/grievances/:trackingId`: public tracking.
+- `/api/public/transparency`: public transparency data.
+- `/api/evidence/:id`: evidence file retrieval.
+- `/api/health`: health check, includes database readiness.
+
+## Seed data
+
+Departments: PMC, WSB, MSEDCL, SWD, TP, GA.
+
+SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), garbage (48h, SWD), traffic (120h, TP), other (168h, GA).
+
+Missing compared with frontend `main`: no `posters` category or route, and `other` is still named "Other".
+
+Not implemented: notifications, escalations, timed deadline job.
+
+## Baseline checks
+
+| Check | Result |
+| --- | --- |
+| `npm run build` (frontend) | Pass |
+| `node --test src/api/publicTracking.test.js src/api/sessionCoordination.test.js` | Pass, 12 tests |
+| `npm --prefix server run db:test` | Pass, 14 assertions (Supabase, isolated schema) |
+| `npm --prefix server run auth:test` | Pass, 40 assertions (Supabase, isolated schema) |
+| `npm --prefix server run api:test` | Pass, 138 assertions (Supabase, isolated schema) |
+
+## Database setup
+
+- Database: Supabase PostgreSQL, connected through `DATABASE_URL` in `server/.env` with SSL enabled.
+- Migrations, seed, and demo accounts are applied.
+- `server/.env` is ignored by Git and holds local secrets.
+
+## Still to do for later phases
+
+- Add the `posters` category route and rename `other` to "Uncategorised".
+- Add notifications, escalations, and the timed deadline job.
