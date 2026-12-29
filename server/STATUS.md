@@ -27,7 +27,7 @@ Migrations are forward-only. There is no reset command.
 
 ## Routes
 
-- `/api/auth`: `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`.
+- `/api/auth`: `POST /login`, `POST /refresh`, `POST /logout`, `GET /me`, plus development-only `GET /demo-accounts` and `POST /demo-login` for the prototype account picker.
 - `/api/grievances`: `POST /` (create), `GET /mine`, `GET /:grievanceId`, `POST /:id/verification`, `POST /:id/disputes`, `POST /:id/evidence`.
 - `/api/assignments`: `GET /unassigned`, `GET /officers`, `POST /:grievanceId/assign`.
 - `/api/officer`: `GET /grievances`, `GET /grievances/:id`, `POST /grievances/:id/actions`, `POST /grievances/:id/resolution-attempts`, `POST /grievances/:id/evidence`.
@@ -45,7 +45,9 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Frontend: restored from `main` to match the earlier preview site. Live API pages and the live Profile notifications UI are kept in branch history and will be reconnected in Phase 3.
+Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking and live grievance filing. Other live API pages and the live Profile notifications UI are kept in branch history and will be reconnected in Phase 3.
+
+Demo accounts: `server/src/auth/demoAccounts.js` is the shared list (two citizens, PMC officer, MSEDCL officer, assigner, oversight). `auth:provision-demos` creates or updates them with friendly display names. `GET /api/auth/demo-accounts` lists them and `POST /api/auth/demo-login` signs in with `{ account: key }`. Both routes return 404 in production.
 
 Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`.
 

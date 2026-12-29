@@ -6,6 +6,7 @@ import { pool } from '../config/database.js'
 import { authenticate } from '../middleware/authenticate.js'
 import { login, revokeRefreshSession, rotateRefreshToken } from '../auth/service.js'
 import { sendAuthError, sendAuthSuccess } from '../auth/responses.js'
+import { configuredDemoAccounts, publicDemoAccount } from '../auth/demoAccounts.js'
 
 const REFRESH_COOKIE = 'loop_refresh'
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -69,6 +70,43 @@ export function createAuthRouter(db = pool) {
 
     const result = await login({ email: req.body.email.trim().toLowerCase(), password: req.body.password }, db)
     if (!result) return sendAuthError(res, 401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.', req.requestId)
+    res.cookie(REFRESH_COOKIE, result.refreshToken, cookieOptions())
+    const { refreshToken, ...data } = result
+    return sendAuthSuccess(res, data)
+  }))
+
+  // Prototype demo sign-in: pick an account instead of typing a password.
+  // Disabled in production; passwords stay on the server.
+  const demoLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: (req, res) => sendAuthError(res, 429, 'RATE_LIMITED', 'Too many demo sign-in attempts. Try again later.', req.requestId),
+  })
+
+  router.get('/demo-accounts', demoLimiter, (req, res) => {
+    if (env.nodeEnv === 'production') {
+      return sendAuthError(res, 404, 'NOT_FOUND', 'Demo accounts are not available.', req.requestId)
+    }
+    return sendAuthSuccess(res, { accounts: configuredDemoAccounts().map(publicDemoAccount) })
+  })
+
+  router.post('/demo-login', demoLimiter, asyncRoute(async (req, res) => {
+    if (env.nodeEnv === 'production') {
+      return sendAuthError(res, 404, 'NOT_FOUND', 'Demo accounts are not available.', req.requestId)
+    }
+    if (!validObjectBody(req.body, ['account']) || typeof req.body.account !== 'string') {
+      return sendAuthError(res, 400, 'VALIDATION_ERROR', 'Provide a valid demo account key.', req.requestId)
+    }
+    const account = configuredDemoAccounts().find((item) => item.key === req.body.account)
+    if (!account) {
+      return sendAuthError(res, 401, 'DEMO_ACCOUNT_UNAVAILABLE', 'This demo account is not available. Run auth:provision-demos.', req.requestId)
+    }
+    const result = await login({ email: account.email, password: process.env[account.passwordKey] }, db)
+    if (!result) {
+      return sendAuthError(res, 401, 'DEMO_ACCOUNT_UNAVAILABLE', 'This demo account is not ready. Run auth:provision-demos.', req.requestId)
+    }
     res.cookie(REFRESH_COOKIE, result.refreshToken, cookieOptions())
     const { refreshToken, ...data } = result
     return sendAuthSuccess(res, data)

@@ -56,6 +56,7 @@ The backend tests create and drop temporary schemas in the configured database. 
 
 ## Notes
 
-- The frontend keeps the preview-site UI and is being reconnected to the live API in Phase 3. Live email/password sign-in and public tracking lookup are connected. Filing, Profile complaints and notifications, officer and assigner workspaces, and transparency are still local demo data for now.
+- The frontend keeps the preview-site UI and is being reconnected to the live API in Phase 3. Sign-in uses a one-click demo account picker (two citizens, two officers, assigner and oversight). Public tracking and live grievance filing are connected. Profile complaints and notifications, officer and assigner workspaces, and transparency are still local demo data for now.
+- Demo sign-in routes are available only when `NODE_ENV` is not `production`. Passwords stay in `server/.env`.
 - Backend state and remaining work are in `server/STATUS.md`.
 - Never commit `server/.env` or any database password.

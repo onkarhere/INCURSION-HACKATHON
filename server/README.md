@@ -6,7 +6,7 @@ Copy `.env.example` to `.env`. Set either `DATABASE_URL` (hosted PostgreSQL, suc
 
 Run `npm run db:migrate` before provisioning accounts. Synthetic departments and SLA reference rows can be loaded with `npm run db:seed`.
 
-For local demo accounts, set distinct 12–72 byte values for `DEMO_CITIZEN_PASSWORD`, `DEMO_OFFICER_PASSWORD`, `DEMO_MSEDCL_OFFICER_PASSWORD`, `DEMO_ASSIGNER_PASSWORD`, and `DEMO_OVERSIGHT_PASSWORD` in the ignored `.env`, then run `npm run auth:provision-demos`. Passwords are bcrypt-hashed and are not printed. The command is development-only, preserves compatible existing accounts, and fails safely on account/profile mismatches. Remove or retain the local values as appropriate for the demo; they are not source-controlled.
+For local demo accounts, set distinct 12–72 byte values for `DEMO_CITIZEN_PASSWORD`, `DEMO_CITIZEN2_PASSWORD`, `DEMO_OFFICER_PASSWORD`, `DEMO_MSEDCL_OFFICER_PASSWORD`, `DEMO_ASSIGNER_PASSWORD`, and `DEMO_OVERSIGHT_PASSWORD` in the ignored `.env`, then run `npm run auth:provision-demos`. Passwords are bcrypt-hashed and are not printed. The command is development-only, preserves compatible existing accounts, and fails safely on account/profile mismatches. Remove or retain the local values as appropriate for the demo; they are not source-controlled.
 
 ## Authentication API
 

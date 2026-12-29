@@ -215,6 +215,23 @@ export async function login(email, password) {
   })
 }
 
+export async function fetchDemoAccounts() {
+  const envelope = await send('/api/auth/demo-accounts', { method: 'GET' })
+  return Array.isArray(envelope?.data?.accounts) ? envelope.data.accounts : []
+}
+
+export async function demoLogin(account) {
+  return withAuthCookieLock(async () => {
+    const envelope = await send('/api/auth/demo-login', { method: 'POST', credentials: 'include', body: { account } })
+    const data = envelope?.data
+    if (!data?.accessToken || !data?.user) throw new ApiError({ status: 500, code: 'INVALID_AUTH_RESPONSE', message: 'The server returned an invalid demo login response.' })
+    setAccessToken(data.accessToken)
+    sessionIdentity = identityOf(data.user)
+    notifyAuthChange('session-changed')
+    return data
+  })
+}
+
 export async function logout() {
   clearClientSession()
   try {

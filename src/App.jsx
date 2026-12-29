@@ -1,8 +1,9 @@
-import { Component, lazy, Suspense, useState } from 'react'
-import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut } from 'lucide-react'
+import { Component, lazy, Suspense, useEffect, useState } from 'react'
+import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut, ArrowRight, Loader2, RefreshCw } from 'lucide-react'
 import { useApp } from './store.jsx'
-import { Logo, Sheet, Btn, FieldError } from './components/ui.jsx'
+import { Logo, Sheet, FieldError } from './components/ui.jsx'
 import { navigate, safeDecode, useRoute } from './router.js'
+import { fetchDemoAccounts } from './api/client.js'
 import Home from './pages/Home.jsx'
 
 // Secondary pages load on demand, so the first screen ships less code.
@@ -130,67 +131,112 @@ function MobileNav({ route }) {
   )
 }
 
-function LoginSheet({ open, onClose }) {
-  const { signIn } = useApp()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+const ACCOUNT_ICON = { CITIZEN: '👤', OFFICER: '👷', ASSIGNER: '🗂️', OVERSIGHT: '📊' }
 
-  const submit = async () => {
-    if (busy) return
-    if (!email.trim() || !password) {
-      setError('Enter your email and password.')
-      return
-    }
-    setBusy(true)
+function LoginSheet({ open, onClose }) {
+  const { signInDemo } = useApp()
+  const [accounts, setAccounts] = useState([])
+  const [status, setStatus] = useState('loading')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [busyKey, setBusyKey] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setStatus('loading')
+    setError('')
+    fetchDemoAccounts()
+      .then((list) => {
+        if (cancelled) return
+        setAccounts(list)
+        setStatus('ready')
+      })
+      .catch(() => {
+        if (!cancelled) setStatus('error')
+      })
+    return () => { cancelled = true }
+  }, [open, reloadKey])
+
+  const pick = async (account) => {
+    if (busyKey) return
+    setBusyKey(account.key)
     setError('')
     try {
-      const user = await signIn(email.trim(), password)
-      setEmail('')
-      setPassword('')
+      const user = await signInDemo(account.key)
       onClose()
       if (user?.role === 'OFFICER') navigate('officer')
       else if (user?.role === 'OVERSIGHT') navigate('transparency')
       else navigate('profile')
     } catch (err) {
-      setError(err?.message || 'Sign in failed. Check your details and try again.')
+      setError(err?.message || 'Demo sign-in failed. Check the server and try again.')
     } finally {
-      setBusy(false)
+      setBusyKey('')
     }
   }
 
   return (
     <Sheet open={open} onClose={onClose} title="Welcome to The Loop">
-      <p className="mb-5 text-sm text-muted">
-        Sign in with your account email and password to file, track and verify grievances.
-      </p>
-      <label htmlFor="login-email" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Email</label>
-      <input
-        id="login-email"
-        type="email"
-        autoComplete="username"
-        maxLength={254}
-        value={email}
-        onChange={(e) => { setEmail(e.target.value); if (error) setError('') }}
-        placeholder="you@example.com"
-        className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
-      />
-      <label htmlFor="login-password" className="mb-1 mt-4 block text-xs font-semibold uppercase tracking-wide text-muted">Password</label>
-      <input
-        id="login-password"
-        type="password"
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => { setPassword(e.target.value); if (error) setError('') }}
-        onKeyDown={(e) => { if (e.key === 'Enter') void submit() }}
-        className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
-      />
-      <FieldError>{error}</FieldError>
-      <Btn variant="dark" className="mt-6 w-full" disabled={busy} onClick={() => { void submit() }}>
-        {busy ? 'Signing in...' : 'Sign in'}
-      </Btn>
-      <p className="mt-3 text-center text-xs text-muted">Use the demo account credentials from your setup.</p>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <p className="text-sm text-muted">Pick a demo account. No password is needed.</p>
+        <span className="shrink-0 rounded-full bg-sagesoft px-2.5 py-1 text-[11px] font-semibold text-sage">Demo</span>
+      </div>
+
+      {status === 'loading' && (
+        <div className="flex items-center gap-2 rounded-2xl border border-line bg-bg px-4 py-6 text-sm text-muted" role="status">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading demo accounts...
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="rounded-2xl border border-danger/30 bg-bg p-4">
+          <p className="text-sm text-danger">The server did not answer. Start the API server on port 3001 and try again.</p>
+          <button
+            type="button"
+            onClick={() => setReloadKey((n) => n + 1)}
+            className="mt-3 inline-flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-surface px-4 text-xs font-semibold text-ink hover:border-clay"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Try again
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' && accounts.length === 0 && (
+        <p className="rounded-2xl border border-line bg-bg px-4 py-6 text-center text-sm text-muted">
+          No demo accounts are ready. Run <code className="text-ink">npm --prefix server run auth:provision-demos</code>.
+        </p>
+      )}
+
+      {status === 'ready' && accounts.length > 0 && (
+        <div className="space-y-2.5">
+          {accounts.map((account) => (
+            <button
+              key={account.key}
+              type="button"
+              onClick={() => { void pick(account) }}
+              disabled={!!busyKey}
+              className="flex w-full items-center gap-3 rounded-2xl border border-line bg-bg p-4 text-left transition hover:border-clay disabled:opacity-60"
+            >
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-surface2 text-lg" aria-hidden="true">
+                {ACCOUNT_ICON[account.role] || '👤'}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold text-ink">{account.name}</span>
+                <span className="block truncate text-[12px] font-medium text-clay">
+                  {account.roleLabel}{account.department && account.department !== account.roleLabel ? ' · ' + account.department : ''}
+                </span>
+                <span className="block truncate text-[11.5px] text-muted">{account.email}</span>
+              </span>
+              {busyKey === account.key
+                ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-clay" />
+                : <ArrowRight className="h-4 w-4 shrink-0 text-muted" />}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <FieldError className="mt-3">{error}</FieldError>
+      <p className="mt-4 text-center text-xs text-muted">Prototype demo accounts only. No real staff account is used.</p>
     </Sheet>
   )
 }
@@ -204,7 +250,7 @@ export default function App() {
   const openLogin = () => setLoginOpen(true)
   let page
   if (route === '') page = <Home onLogin={openLogin} />
-  else if (route === 'file') page = <FileGrievance />
+  else if (route === 'file') page = <FileGrievance onLogin={openLogin} />
   else if (seg[0] === 'track') page = <Track id={safeDecode(seg[1])} />
   else if (seg[0] === 'complaint') page = <ComplaintDetails id={safeDecode(seg[1])} />
   else if (route === 'transparency') page = <Transparency />

@@ -115,7 +115,7 @@ export function validateTrackingId(value) {
   const s = cleanLine(value).toUpperCase()
   if (!s) return 'Enter a tracking ID.'
   if (looksUnsafe(s)) return 'Use the format GR-2026-78432.'
-  if (!/^GR-2026-\d{5}$/.test(s)) return 'Use the full ID, like GR-2026-78432.'
+  if (!/^GR-2026-\d{5,8}$/.test(s)) return 'Use the full ID, like GR-2026-78432.'
   return ''
 }
 
@@ -168,23 +168,41 @@ export function useActionGuard(cooldown = 900) {
       if (locked.current) return false
       locked.current = true
       setBusy(true)
-      let ok
-      try {
-        ok = action()
-      } catch (err) {
+      const unlock = () => {
+        timer.current = setTimeout(() => {
+          locked.current = false
+          setBusy(false)
+        }, cooldown)
+      }
+      const cancel = () => {
         locked.current = false
         setBusy(false)
+      }
+      let result
+      try {
+        result = action()
+      } catch (err) {
+        cancel()
         throw err
       }
-      if (ok === false) {
-        locked.current = false
-        setBusy(false)
+      if (result && typeof result.then === 'function') {
+        return result.then(
+          (value) => {
+            if (value === false) cancel()
+            else unlock()
+            return value
+          },
+          (err) => {
+            cancel()
+            throw err
+          },
+        )
+      }
+      if (result === false) {
+        cancel()
         return false
       }
-      timer.current = setTimeout(() => {
-        locked.current = false
-        setBusy(false)
-      }, cooldown)
+      unlock()
       return true
     },
     [cooldown],

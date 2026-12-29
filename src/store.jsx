@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
 import { maskPhone, cleanLine } from './security.js'
-import { apiRequest, bootstrapSession, login as apiLogin, logout as apiLogout,
+import { apiRequest, bootstrapSession, login as apiLogin, demoLogin as apiDemoLogin, logout as apiLogout,
   setAuthChangeHandler, setSessionExpiredHandler } from './api/client.js'
 
 const KEY = 'the-loop-v1'
@@ -369,6 +369,12 @@ export function AppProvider({ children }) {
     return data.user
   }
 
+  const signInDemo = async (account) => {
+    const data = await apiDemoLogin(account)
+    setSession({ status: 'ready', user: data.user || null })
+    return data.user
+  }
+
   const signOut = async () => {
     try { await apiLogout() } finally {
       setSession({ status: 'ready', user: null })
@@ -376,7 +382,7 @@ export function AppProvider({ children }) {
     }
   }
 
-  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest }), [state, session])
+  const api = useMemo(() => ({ state, dispatch, session, signIn, signInDemo, signOut, apiRequest }), [state, session])
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 
