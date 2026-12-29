@@ -3,6 +3,7 @@ export function notFound(req, res) {
     error: {
       code: 'NOT_FOUND',
       message: 'The requested endpoint was not found.',
+      requestId: req.requestId ?? null,
     },
   })
 }

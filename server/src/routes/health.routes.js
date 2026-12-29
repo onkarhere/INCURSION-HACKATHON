@@ -13,7 +13,7 @@ router.get('/', async (req, res) => {
         status: 'ok',
         database: 'connected',
         timestamp: new Date().toISOString(),
-        environment: env.nodeEnv,
+        ...(env.nodeEnv === 'production' ? {} : { environment: env.nodeEnv }),
       },
     })
   } catch {
@@ -22,7 +22,7 @@ router.get('/', async (req, res) => {
         status: 'degraded',
         database: 'unavailable',
         timestamp: new Date().toISOString(),
-        environment: env.nodeEnv,
+        ...(env.nodeEnv === 'production' ? {} : { environment: env.nodeEnv }),
       },
     })
   }

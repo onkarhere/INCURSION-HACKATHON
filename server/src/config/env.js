@@ -25,6 +25,7 @@ if (connectionString) {
 }
 
 const port = Number(process.env.PORT ?? 3001)
+const host = process.env.HOST?.trim() || '127.0.0.1'
 const pgPort = Number(process.env.PGPORT ?? 5432)
 const allowedEnvironments = new Set(['development', 'test', 'production'])
 const nodeEnv = process.env.NODE_ENV ?? 'development'
@@ -55,6 +56,11 @@ if(storageRelative===''||(!isAbsolute(storageRelative)&&storageRelative!=='..'&&
   throw new Error('EVIDENCE_STORAGE_DIR must be outside the project directory.')
 }
 
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0)
+if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 10) {
+  throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 10.')
+}
+
 const escalationCheckIntervalMs = Number(process.env.ESCALATION_CHECK_INTERVAL_MS ?? 300000)
 if (!Number.isInteger(escalationCheckIntervalMs) || escalationCheckIntervalMs < 0) {
   throw new Error('ESCALATION_CHECK_INTERVAL_MS must be 0 (off) or a positive integer.')
@@ -63,6 +69,8 @@ if (!Number.isInteger(escalationCheckIntervalMs) || escalationCheckIntervalMs < 
 export const env = Object.freeze({
   nodeEnv,
   port,
+  host,
+  trustProxyHops,
   frontendOrigin,
   evidenceStorageDirectory,
   escalationCheckIntervalMs,

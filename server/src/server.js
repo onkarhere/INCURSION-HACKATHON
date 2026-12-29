@@ -19,8 +19,8 @@ if (!databaseReady) {
   }
   process.exitCode = 1
 } else {
-  const server = app.listen(env.port, () => {
-    console.info(`[api] The Loop backend listening on port ${env.port} (${env.nodeEnv}).`)
+  const server = app.listen(env.port, env.host, () => {
+    console.info(`[api] The Loop backend listening on ${env.host}:${env.port} (${env.nodeEnv}).`)
   })
 
   let escalationTimer = null
