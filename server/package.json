@@ -12,6 +12,7 @@
     "auth:provision": "node src/db/provision-user.js",
     "auth:provision-demos": "node src/db/provision-demos.js",
     "auth:test": "node src/db/test-auth.js",
+    "db:seed-demo": "node src/db/seed-demo.js",
     "api:test": "node src/db/test-grievances.js"
   },
   "dependencies": {

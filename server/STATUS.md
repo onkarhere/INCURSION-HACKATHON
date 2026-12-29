@@ -55,6 +55,8 @@ Notifications: implemented. Events create rows for the officer on assignment, tr
 
 Escalations: implemented. `runOverdueCheck` creates department SLA and dispute follow-up escalations by level, avoids duplicates, and closes escalations when the deadline condition ends. Assigner routes: `GET /api/assignments/escalations`, `POST /api/assignments/escalations/check`. The server runs a timer controlled by `ESCALATION_CHECK_INTERVAL_MS` (default 300000, set 0 to disable). Verification reminders are not implemented.
 
+Demo cases: `npm run db:seed-demo` (development only, idempotent) loads 42 synthetic grievances, 7 per department, covering all categories and all statuses. It includes assignment and transfer history, officer actions, resolution attempts, disputes, rework, citizen verification, evidence files, notifications, audit events, open and closed escalations, and three months of history for the transparency charts. Demo tracking IDs are `GR-<year>-90001` to `GR-<year>-90042`.
+
 ## Baseline checks
 
 | Check | Result |

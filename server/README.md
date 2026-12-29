@@ -8,6 +8,12 @@ Run `npm run db:migrate` before provisioning accounts. Synthetic departments and
 
 For local demo accounts, set distinct 12–72 byte values for `DEMO_CITIZEN_PASSWORD`, `DEMO_CITIZEN2_PASSWORD`, `DEMO_OFFICER_PASSWORD`, `DEMO_MSEDCL_OFFICER_PASSWORD`, `DEMO_ASSIGNER_PASSWORD`, and `DEMO_OVERSIGHT_PASSWORD` in the ignored `.env`, then run `npm run auth:provision-demos`. Passwords are bcrypt-hashed and are not printed. The command is development-only, preserves compatible existing accounts, and fails safely on account/profile mismatches. Remove or retain the local values as appropriate for the demo; they are not source-controlled.
 
+### Synthetic demo cases
+
+Run `npm run db:seed-demo` (development only) after `auth:provision-demos` to load 42 synthetic grievances, 7 per department, covering all 7 categories and all 6 lifecycle statuses. The seed also creates assignments, a cross-department transfer, officer actions, resolution attempts, citizen verifications, disputes, rework after a dispute, evidence files, notifications, audit events, open and closed escalations, and enough history in the last three months for the public transparency totals to show without suppression.
+
+The script is idempotent. If the demo tracking IDs already exist, it stops without changes. Demo tracking IDs run from `GR-<year>-90001` to `GR-<year>-90042`. Useful examples: `GR-<year>-90004` (awaiting verification, citizen Priya), `GR-<year>-90005` (disputed), `GR-<year>-90011` (transferred from WSB to PMC), `GR-<year>-90019` (disputed then accepted after rework), `GR-<year>-90028` (verified, with closed escalations).
+
 ## Authentication API
 
 Responses use `{ "data": ... }` for success and `{ "error": { "code", "message", "details", "requestId" } }` for errors. Login errors do not disclose whether an account exists.
