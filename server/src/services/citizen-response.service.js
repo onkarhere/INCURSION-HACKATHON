@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from '../config/database.js'
 import { ServiceError } from './grievance.service.js'
+import { createNotification } from './notification.service.js'
 
 async function respond(grievanceId,citizenId,expectedVersion,{outcome,note=null,rating=null,reasonCode=null,explanation=null},db=pool,requestId=null) {
   const client=await db.connect()
   try {
     await client.query('BEGIN')
-    const locked=await client.query('SELECT id,tracking_id,status,version FROM grievances WHERE id=$1 AND citizen_id=$2 FOR UPDATE',[grievanceId,citizenId])
+    const locked=await client.query('SELECT id,tracking_id,status,version,current_officer_id FROM grievances WHERE id=$1 AND citizen_id=$2 FOR UPDATE',[grievanceId,citizenId])
     const grievance=locked.rows[0]
     if(!grievance) throw new ServiceError(404,'NOT_FOUND','The grievance was not found.')
     if(grievance.version!==expectedVersion) throw new ServiceError(409,'VERSION_CONFLICT','The grievance changed. Reload it and try again.')
@@ -38,6 +39,16 @@ async function respond(grievanceId,citizenId,expectedVersion,{outcome,note=null,
       [grievanceId,citizenId,outcome==='ACCEPT'?'CITIZEN_ACCEPTED':'CITIZEN_DISPUTED',attempt.id,
         JSON.stringify(outcome==='ACCEPT'?{publicTitle:'Resolution accepted.',publicNote:'The grievance was verified resolved.'}:
           {reasonCode,publicTitle:'Resolution disputed.',publicNote:'The grievance was reopened for follow-up.'}),requestId])
+    await createNotification(client, {
+      recipientId: grievance.current_officer_id,
+      grievanceId,
+      type: outcome==='ACCEPT'?'CITIZEN_ACCEPTED':'CITIZEN_DISPUTED',
+      payload: {
+        trackingId: grievance.tracking_id,
+        title: outcome==='ACCEPT'?'Resolution accepted by citizen':'Resolution disputed by citizen',
+        body: outcome==='ACCEPT'?`${grievance.tracking_id} was verified resolved by the citizen.`:`${grievance.tracking_id} was disputed by the citizen and needs follow-up.`,
+      },
+    })
     await client.query('COMMIT')
     return {grievanceId,trackingId:grievance.tracking_id,status,version:updated.rows[0].version,
       resolutionAttempt:{id:attempt.id,attemptNumber:attempt.attempt_number,status:attemptStatus,submittedAt:attempt.submitted_at,respondedAt},

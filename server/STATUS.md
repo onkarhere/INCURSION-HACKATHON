@@ -31,6 +31,7 @@ Migrations are forward-only. There is no reset command.
 - `/api/grievances`: `POST /` (create), `GET /mine`, `GET /:grievanceId`, `POST /:id/verification`, `POST /:id/disputes`, `POST /:id/evidence`.
 - `/api/assignments`: `GET /unassigned`, `GET /officers`, `POST /:grievanceId/assign`.
 - `/api/officer`: `GET /grievances`, `GET /grievances/:id`, `POST /grievances/:id/actions`, `POST /grievances/:id/resolution-attempts`, `POST /grievances/:id/evidence`.
+- `/api/notifications`: `GET /`, `POST /:id/read`, `POST /read-all`.
 - `/api/public/grievances/:trackingId`: public tracking.
 - `/api/public/transparency`: public transparency data.
 - `/api/evidence/:id`: evidence file retrieval.
@@ -44,7 +45,9 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Not implemented: notifications, escalations, timed deadline job.
+Not implemented: escalations, timed deadline job.
+
+Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`. Profile shows live notifications.
 
 ## Baseline checks
 
@@ -54,7 +57,7 @@ Not implemented: notifications, escalations, timed deadline job.
 | `node --test src/api/publicTracking.test.js src/api/sessionCoordination.test.js` | Pass, 12 tests |
 | `npm --prefix server run db:test` | Pass, 14 assertions (Supabase, isolated schema) |
 | `npm --prefix server run auth:test` | Pass, 40 assertions (Supabase, isolated schema) |
-| `npm --prefix server run api:test` | Pass, 141 assertions (Supabase, isolated schema) |
+| `npm --prefix server run api:test` | Pass, 154 assertions (Supabase, isolated schema) |
 
 ## Database setup
 
@@ -64,4 +67,4 @@ Not implemented: notifications, escalations, timed deadline job.
 
 ## Still to do for later phases
 
-- Add notifications, escalations, and the timed deadline job.
+- Add escalations and the timed deadline job.

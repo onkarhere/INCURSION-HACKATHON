@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from '../config/database.js'
 import { ServiceError } from './grievance.service.js'
+import { createNotification } from './notification.service.js'
 
 const ALLOWED = new Set(['ASSIGNED','IN_PROGRESS','AWAITING_CITIZEN_VERIFICATION','DISPUTED','VERIFIED_RESOLVED'])
 
@@ -89,6 +90,12 @@ export async function recordOfficerAction(grievanceId, officerId, { actionType,n
     await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
       VALUES($1,$2,'OFFICER_ACTION_RECORDED','OFFICER_ACTION',$3,$4::jsonb,$5)`,
       [grievanceId,officerId,id,JSON.stringify({actionType,publicTitle:'Officer work recorded.',publicNote:'Work is underway.'}),requestId])
+    await createNotification(client, {
+      recipientId: g.citizen_id,
+      grievanceId,
+      type: 'OFFICER_ACTION',
+      payload: { trackingId: g.tracking_id, title: 'Officer work recorded', body: `${g.tracking_id}: ${actionType} was recorded.` },
+    })
     await client.query('COMMIT')
     return {id,grievanceId,assignmentId:g.active_assignment_id,actionType,note,createdAt:inserted.rows[0].created_at,status:changed.rows[0].status,version:changed.rows[0].version}
   } catch(error) { await client.query('ROLLBACK'); throw error } finally {client.release()}
@@ -112,6 +119,12 @@ export async function submitResolutionAttempt(grievanceId, officerId, { claimTex
     await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
       VALUES($1,$2,'RESOLUTION_SUBMITTED','RESOLUTION_ATTEMPT',$3,$4::jsonb,$5)`,
       [grievanceId,officerId,attemptId,JSON.stringify({attemptNumber,publicTitle:'Resolution submitted.',publicNote:'The resolution is awaiting citizen verification.'}),requestId])
+    await createNotification(client, {
+      recipientId: g.citizen_id,
+      grievanceId,
+      type: 'RESOLUTION_SUBMITTED',
+      payload: { trackingId: g.tracking_id, title: 'Resolution submitted', body: `${g.tracking_id} is awaiting your verification.` },
+    })
     await client.query('COMMIT')
     return {id:attemptId,grievanceId,assignmentId:g.active_assignment_id,attemptNumber,claimText,status:'SUBMITTED',
       submittedAt:inserted.rows[0].submitted_at,grievanceStatus:'AWAITING_CITIZEN_VERIFICATION',version:updated.rows[0].version}

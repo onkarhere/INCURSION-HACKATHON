@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { pool } from '../config/database.js'
 import { ServiceError } from './grievance.service.js'
+import { createNotification } from './notification.service.js'
 
 export async function assignGrievance(grievanceId, actorId, input, db = pool, requestId = null) {
   const client = await db.connect()
@@ -48,6 +49,16 @@ export async function assignGrievance(grievanceId, actorId, input, db = pool, re
       [grievanceId, actorId, type, assignmentId, JSON.stringify({ department: null,
         publicTitle: isInitial ? 'Assigned to department' : 'Case reassigned', publicNote: isInitial ? 'The case was assigned for review.' : 'The case was transferred for continued handling.' }), requestId],
     )
+    await createNotification(client, {
+      recipientId: input.officerId,
+      grievanceId,
+      type: isInitial ? 'GRIEVANCE_ASSIGNED' : 'GRIEVANCE_TRANSFERRED',
+      payload: {
+        trackingId: grievance.tracking_id,
+        title: isInitial ? 'New grievance assigned' : 'Grievance transferred to you',
+        body: `${grievance.tracking_id} is now assigned to you.`,
+      },
+    })
     await client.query('COMMIT')
     return { grievanceId, status: isInitial ? 'ASSIGNED' : grievance.status, version: updated.rows[0].version,
       assignmentId, officerId: input.officerId, departmentId: input.departmentId,

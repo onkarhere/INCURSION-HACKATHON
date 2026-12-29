@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase } from 'lucide-react'
 import { useApp, timeAgo } from '../store.jsx'
 import { navigate } from '../App.jsx'
 import { StatusBadge } from '../components/ui.jsx'
 import { CATEGORIES } from '../data.js'
+import { apiRequest } from '../api/client.js'
 
 const UI_STATUS = {
   FILED: 'filed',
@@ -43,7 +44,53 @@ export default function Profile({ onLogin }) {
     const next = open === key ? '' : key
     setOpen(next)
   }
+  const [notifications, setNotifications] = useState({ status: 'idle', items: [], unread: 0, error: '' })
   const user = session.user
+
+  const loadNotifications = async () => {
+    setNotifications((current) => ({ ...current, status: 'loading', error: '' }))
+    try {
+      const envelope = await apiRequest('/api/notifications?limit=25')
+      const data = envelope?.data || {}
+      setNotifications({ status: 'ready', items: Array.isArray(data.items) ? data.items : [], unread: Number(data.unread) || 0, error: '' })
+    } catch (error) {
+      setNotifications((current) => ({ ...current, status: 'error', error: error?.message || 'Notifications could not be loaded.' }))
+    }
+  }
+
+  useEffect(() => {
+    if (!user?.id) {
+      setNotifications({ status: 'idle', items: [], unread: 0, error: '' })
+      return
+    }
+    void loadNotifications()
+  }, [user?.id])
+
+  const markRead = async (id) => {
+    if (notifications.items.find((item) => item.id === id)?.read) return
+    try {
+      const envelope = await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' })
+      const updated = envelope?.data
+      setNotifications((current) => ({
+        ...current,
+        error: '',
+        unread: Math.max(0, current.unread - 1),
+        items: current.items.map((item) => (item.id === id && updated ? { ...item, ...updated } : item)),
+      }))
+    } catch (error) {
+      setNotifications((current) => ({ ...current, error: error?.message || 'The notification could not be marked as read.' }))
+    }
+  }
+
+  const markAllRead = async () => {
+    try {
+      await apiRequest('/api/notifications/read-all', { method: 'POST' })
+      setNotifications((current) => ({ ...current, error: '', unread: 0, items: current.items.map((item) => ({ ...item, read: true })) }))
+    } catch (error) {
+      setNotifications((current) => ({ ...current, error: error?.message || 'Notifications could not be updated.' }))
+    }
+  }
+
   const ownsList = user?.role === 'CITIZEN' && citizenGrievances.userId === user.id
   const complaints = ownsList ? citizenGrievances.items : []
   const total = ownsList ? citizenGrievances.total : 0
@@ -128,8 +175,49 @@ export default function Profile({ onLogin }) {
             {user?.role === 'OFFICER' && <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />}
             {user?.role === 'ASSIGNER' && <Row icon={Briefcase} label="Assignment Workspace" href="#/assignments" />}
 
-            <Row icon={Bell} label="Notifications" open={open === 'notifications'} onClick={() => toggle('notifications')}>
-              <p className="text-[13px] leading-relaxed text-muted">Live notifications are not available yet. Use My Complaints for current server-recorded grievance statuses.</p>
+            <Row
+              icon={Bell}
+              label="Notifications"
+              badge={notifications.unread}
+              open={open === 'notifications'}
+              onClick={() => {
+                const next = open === 'notifications' ? '' : 'notifications'
+                setOpen(next)
+                if (next === 'notifications') void loadNotifications()
+              }}
+            >
+              {notifications.status === 'loading' && notifications.items.length === 0 && <p className="py-3 text-[13px] text-muted">Loading notifications…</p>}
+              {notifications.error && (
+                <div className="mb-2 rounded-2xl border border-danger/30 bg-bg p-3">
+                  <p className="text-[13px] text-danger">{notifications.error}</p>
+                  <button onClick={() => { void loadNotifications() }} className="mt-2 text-xs font-semibold text-clay hover:underline">Try again</button>
+                </div>
+              )}
+              {!notifications.error && notifications.status === 'ready' && notifications.items.length === 0 && <p className="py-3 text-[13px] text-muted">No notifications yet.</p>}
+              {notifications.items.length > 0 && (
+                <>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-[12px] text-muted">{notifications.unread} unread</p>
+                    {notifications.unread > 0 && <button onClick={() => { void markAllRead() }} className="text-xs font-semibold text-clay hover:underline">Mark all as read</button>}
+                  </div>
+                  <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
+                    {notifications.items.map((item) => (
+                      <button
+                        key={item.id}
+                        onClick={() => { void markRead(item.id) }}
+                        className={'flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition ' + (item.read ? 'border-line bg-bg' : 'border-clay/40 bg-bg')}
+                      >
+                        <span className={'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + (item.read ? 'bg-line' : 'bg-clay')} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13.5px] font-semibold text-ink">{item.title || 'Update'}</span>
+                          <span className="block text-[12px] leading-relaxed text-muted">{item.body}</span>
+                          <span className="block pt-1 text-[11px] text-muted">{item.trackingId ? item.trackingId + ' · ' : ''}{timeAgo(item.createdAt)}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </Row>
 
             <Row icon={Settings} label="Settings" open={open === 'settings'} onClick={() => toggle('settings')}>
