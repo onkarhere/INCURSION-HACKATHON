@@ -1,12 +1,12 @@
-import { Component, lazy, Suspense, useEffect, useState } from 'react'
-import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut, ArrowRight, Loader2, RefreshCw } from 'lucide-react'
+import { Component, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut, ArrowRight, Loader2, RefreshCw, ChevronDown, ClipboardList } from 'lucide-react'
 import { useApp } from './store.jsx'
 import { Logo, Sheet, FieldError } from './components/ui.jsx'
 import { navigate, safeDecode, useRoute } from './router.js'
 import { fetchDemoAccounts } from './api/client.js'
-import Home from './pages/Home.jsx'
 
-// Secondary pages load on demand, so the first screen ships less code.
+// Every page loads on demand, so the first screen ships less code.
+const Home = lazy(() => import('./pages/Home.jsx'))
 const FileGrievance = lazy(() => import('./pages/FileGrievance.jsx'))
 const Track = lazy(() => import('./pages/Track.jsx'))
 const ComplaintDetails = lazy(() => import('./pages/ComplaintDetails.jsx'))
@@ -52,10 +52,148 @@ const NAV = [
   { label: 'About', to: 'about' },
 ]
 
+function postLoginRoute(user) {
+  if (user?.role === 'OFFICER') return 'officer'
+  if (user?.role === 'ASSIGNER') return 'assignments'
+  if (user?.role === 'OVERSIGHT') return 'transparency'
+  return 'profile'
+}
+
+// Officer accounts keep only the pages they use.
+const OFFICER_NAV = [
+  { label: 'Transparency', to: 'transparency' },
+  { label: 'Officer', to: 'officer' },
+]
+
+function navFor(user) {
+  if (user.signedIn && user.role === 'officer') return OFFICER_NAV
+  if (user.role === 'assigner') return [...NAV, { label: 'Assignments', to: 'assignments' }]
+  return NAV
+}
+
+function AccountMenu() {
+  const { state, signInDemo, signOut } = useApp()
+  const [open, setOpen] = useState(false)
+  const [accounts, setAccounts] = useState([])
+  const [status, setStatus] = useState('idle')
+  const [busyKey, setBusyKey] = useState('')
+  const [error, setError] = useState('')
+  const boxRef = useRef(null)
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setStatus('loading')
+    setError('')
+    fetchDemoAccounts()
+      .then((list) => { if (!cancelled) { setAccounts(list); setStatus('ready') } })
+      .catch(() => { if (!cancelled) setStatus('error') })
+    return () => { cancelled = true }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const switchTo = async (account) => {
+    if (busyKey) return
+    setBusyKey(account.key)
+    setError('')
+    try {
+      const user = await signInDemo(account.key)
+      setOpen(false)
+      navigate(postLoginRoute(user))
+    } catch (err) {
+      setError(err?.message || 'Could not switch account. Try again.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  const currentEmail = state.user.email || ''
+  const others = accounts.filter((a) => a.email !== currentEmail)
+
+  return (
+    <div className="relative" ref={boxRef}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Account menu"
+        className="flex items-center gap-2 rounded-full bg-brand py-1.5 pl-1.5 pr-1.5 text-sm font-semibold text-brandink hover:opacity-90 lg:pr-3"
+      >
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-clay text-xs font-bold text-white">{state.user.name[0]}</span>
+        <span className="hidden lg:inline">{state.user.name.split(' ')[0]}</span>
+        <ChevronDown className={'hidden h-4 w-4 transition lg:inline ' + (open ? 'rotate-180' : '')} />
+      </button>
+
+      {open && (
+        <div role="menu" className="absolute right-0 top-full z-50 mt-2 w-[290px] max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-surface p-2 shadow-xl">
+          <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted">Switch account</p>
+          {status === 'loading' && (
+            <div className="flex items-center gap-2 px-3 py-3 text-sm text-muted" role="status">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading accounts...
+            </div>
+          )}
+          {status === 'error' && (
+            <p className="px-3 py-3 text-sm text-danger">Could not load accounts. Check the API server.</p>
+          )}
+          {status === 'ready' && (
+            <div className="max-h-[320px] space-y-1 overflow-y-auto">
+              {others.map((account) => (
+                <button
+                  key={account.key}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { void switchTo(account) }}
+                  disabled={!!busyKey}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-surface2 disabled:opacity-60"
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface2 text-sm" aria-hidden="true">
+                    {ACCOUNT_ICON[account.role] || '👤'}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-semibold text-ink">{account.name}</span>
+                    <span className="block truncate text-[11.5px] text-muted">{account.roleLabel}</span>
+                  </span>
+                  {busyKey === account.key && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-clay" />}
+                </button>
+              ))}
+            </div>
+          )}
+          <FieldError className="px-3 py-1">{error}</FieldError>
+          <div className="mt-1 border-t border-line pt-1">
+            <a href="#/profile" role="menuitem" onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-xl px-3 py-2 text-[13.5px] font-medium text-ink hover:bg-surface2">
+              <User className="h-4 w-4 text-muted" /> Profile and settings
+            </a>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setOpen(false); void signOut().then(() => navigate('')) }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13.5px] font-medium text-ink hover:bg-surface2"
+            >
+              <LogOut className="h-4 w-4 text-muted" /> Sign out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Header({ route, onLogin, onAbout }) {
   const { state, dispatch } = useApp()
   const dark = state.theme === 'dark'
-  const navItems = state.user.role === 'assigner' ? [...NAV, { label: 'Assignments', to: 'assignments' }] : NAV
+  const navItems = navFor(state.user)
   return (
     <header className="sticky top-0 z-40 hidden border-b border-line/70 bg-bg/85 backdrop-blur-md md:block">
       <div className="mx-auto flex h-[66px] max-w-[1280px] items-center justify-between px-6 lg:h-[76px] lg:px-8">
@@ -91,10 +229,7 @@ function Header({ route, onLogin, onAbout }) {
             {dark ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
           </button>
           {state.user.signedIn ? (
-            <a href="#/profile" aria-label="Open profile" className="flex items-center gap-2 rounded-full bg-brand py-1.5 pl-1.5 pr-1.5 text-sm font-semibold text-brandink hover:opacity-90 lg:pr-4">
-              <span className="grid h-7 w-7 place-items-center rounded-full bg-clay text-xs font-bold text-white">{state.user.name[0]}</span>
-              <span className="hidden lg:inline">{state.user.name.split(' ')[0]}</span>
-            </a>
+            <AccountMenu />
           ) : (
             <button onClick={onLogin} className="h-10 rounded-full bg-brand px-5 text-sm font-semibold text-brandink transition hover:opacity-90 lg:px-7">
               Login
@@ -107,15 +242,23 @@ function Header({ route, onLogin, onAbout }) {
 }
 
 function MobileNav({ route }) {
-  const tabs = [
-    { label: 'Home', to: '', icon: HomeIcon, match: (r) => r === '' || r.startsWith('complaint') || r === 'file' },
-    { label: 'Track', to: 'track', icon: Search, match: (r) => r.startsWith('track') || r.startsWith('officer') },
-    { label: 'Transparency', to: 'transparency', icon: BarChart3, match: (r) => r.startsWith('transparency') },
-    { label: 'Profile', to: 'profile', icon: User, match: (r) => r.startsWith('profile') },
-  ]
+  const { state } = useApp()
+  const isOfficer = state.user.signedIn && state.user.role === 'officer'
+  const tabs = isOfficer
+    ? [
+        { label: 'Officer', to: 'officer', icon: ClipboardList, match: (r) => r.startsWith('officer') },
+        { label: 'Transparency', to: 'transparency', icon: BarChart3, match: (r) => r.startsWith('transparency') },
+        { label: 'Profile', to: 'profile', icon: User, match: (r) => r.startsWith('profile') },
+      ]
+    : [
+        { label: 'Home', to: '', icon: HomeIcon, match: (r) => r === '' || r.startsWith('complaint') || r === 'file' },
+        { label: 'Track', to: 'track', icon: Search, match: (r) => r.startsWith('track') || r.startsWith('officer') },
+        { label: 'Transparency', to: 'transparency', icon: BarChart3, match: (r) => r.startsWith('transparency') },
+        { label: 'Profile', to: 'profile', icon: User, match: (r) => r.startsWith('profile') },
+      ]
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md md:hidden" aria-label="Main navigation">
-      <div className="mx-auto grid max-w-md grid-cols-4 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2">
+      <div className={'mx-auto grid max-w-md px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 ' + (isOfficer ? 'grid-cols-3' : 'grid-cols-4')}>
         {tabs.map((t) => {
           const active = t.match(route)
           const Icon = t.icon
@@ -167,9 +310,7 @@ function LoginSheet({ open, onClose }) {
     try {
       const user = await signInDemo(account.key)
       onClose()
-      if (user?.role === 'OFFICER') navigate('officer')
-      else if (user?.role === 'OVERSIGHT') navigate('transparency')
-      else navigate('profile')
+      navigate(postLoginRoute(user))
     } catch (err) {
       setError(err?.message || 'Demo sign-in failed. Check the server and try again.')
     } finally {
@@ -243,10 +384,18 @@ function LoginSheet({ open, onClose }) {
   )
 }
 
+// Pages an officer account does not need.
+const OFFICER_BLOCKED = (route) => route === '' || route === 'file' || route === 'about' || route.startsWith('track')
+
 export default function App() {
   const route = useRoute()
-  const { dispatch, signOut } = useApp()
+  const { state, dispatch, signOut } = useApp()
   const [loginOpen, setLoginOpen] = useState(false)
+  const isOfficer = state.user.signedIn && state.user.role === 'officer'
+
+  useEffect(() => {
+    if (isOfficer && OFFICER_BLOCKED(route)) navigate('officer')
+  }, [isOfficer, route])
 
   const seg = route.split('/')
   const openLogin = () => setLoginOpen(true)
@@ -259,7 +408,7 @@ export default function App() {
   else if (route === 'profile') page = <Profile onLogin={openLogin} />
   else if (seg[0] === 'officer') page = <Officer id={safeDecode(seg[1])} onLogin={openLogin} />
   else if (route === 'assignments') page = <Assignments />
-  else page = <Home onLogin={openLogin} />
+  else page = isOfficer ? <Officer id={''} onLogin={openLogin} /> : <Home onLogin={openLogin} />
 
   const onAbout = () => {
     if (route !== '') {
@@ -297,7 +446,7 @@ export default function App() {
           </div>
           <div className="flex items-center gap-5">
             <a href="#/transparency" className="hover:text-ink">Transparency</a>
-            <a href="#/officer" className="hover:text-ink">Officer Workspace</a>
+            {!(state.user.signedIn && state.user.role === 'officer') && <a href="#/officer" className="hover:text-ink">Officer Workspace</a>}
             <button onClick={() => { void signOut() }} className="inline-flex items-center gap-1.5 hover:text-ink">
               <LogOut className="h-4 w-4" /> Sign out
             </button>
