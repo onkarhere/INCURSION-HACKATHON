@@ -6,7 +6,8 @@ export const CATEGORIES = [
   { id: 'electricity', label: 'Electricity', dept: 'MSEDCL', slaDays: 2, image: '/img/cat-electricity.jpg' },
   { id: 'garbage', label: 'Garbage', dept: 'Solid Waste Dept.', slaDays: 2, image: '/img/cat-garbage.jpg' },
   { id: 'traffic', label: 'Traffic', dept: 'Traffic Police', slaDays: 5, image: '/img/cat-traffic.jpg' },
-  { id: 'other', label: 'Other', dept: 'General Administration', slaDays: 7, image: '/img/cat-other.jpg' },
+  { id: 'posters', label: 'Illegal Posters', dept: 'Pune Municipal Corp.', slaDays: 3, image: '/img/cat-posters.jpg' },
+  { id: 'other', label: 'Uncategorised', dept: 'General Administration', slaDays: 7, image: '/img/cat-other.jpg' },
 ]
 
 export const STATUS = {

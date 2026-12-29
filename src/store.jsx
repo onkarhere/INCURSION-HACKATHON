@@ -79,7 +79,7 @@ function reducer(state, action) {
       const { categoryId, description, evidence, title } = action.payload
       // Only the citizen role can file a grievance.
       if (state.user.role === 'officer') return state
-      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[5]
+      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES.find((c) => c.id === 'other') || CATEGORIES[CATEGORIES.length - 1]
       const dept = cat.dept
       const officer = OFFICERS[dept]
       const now = new Date().toISOString()
