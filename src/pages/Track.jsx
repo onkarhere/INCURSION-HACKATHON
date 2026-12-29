@@ -1,9 +1,41 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, Search, ArrowRight, Check, MoreHorizontal, CalendarDays, FileText, FastForward, ShieldAlert, ShieldCheck, Clock, MapPin } from 'lucide-react'
 import { useApp, fmtDate, slaInfo, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
 import { StatusStamp, Btn, SectionLabel, FieldError } from '../components/ui.jsx'
 import { LIMITS, cleanInput, validateTrackingId } from '../security.js'
+import { apiRequest } from '../api/client.js'
+
+const STATUS_MAP = {
+  FILED: 'filed',
+  ASSIGNED: 'assigned',
+  IN_PROGRESS: 'in_progress',
+  AWAITING_CITIZEN_VERIFICATION: 'resolved',
+  DISPUTED: 'disputed',
+  VERIFIED_RESOLVED: 'verified',
+}
+
+function mapPublicGrievance(data) {
+  return {
+    id: data.trackingId,
+    title: 'Grievance ' + data.trackingId,
+    status: STATUS_MAP[data.status] || 'filed',
+    dept: data.department,
+    filedAt: data.filedAt,
+    lastUpdateAt: data.updatedAt,
+    slaDays: null,
+    image: null,
+    events: (data.events || []).map((event) => ({
+      at: event.createdAt,
+      title: event.title || 'Update',
+      note: event.note || '',
+      actor: 'System',
+    })),
+    verification: null,
+    location: null,
+    public: true,
+  }
+}
 
 function SearchPanel({ go }) {
   const { state } = useApp()
@@ -92,13 +124,15 @@ function TrackDetail({ g }) {
             <SectionLabel>Live status</SectionLabel>
           </div>
         </div>
-        <a href={'#/complaint/' + g.id} aria-label="Open complaint details" className="grid h-10 w-10 place-items-center rounded-full text-ink hover:bg-surface2">
-          <MoreHorizontal className="h-5 w-5" />
-        </a>
+        {!g.public && (
+          <a href={'#/complaint/' + g.id} aria-label="Open complaint details" className="grid h-10 w-10 place-items-center rounded-full text-ink hover:bg-surface2">
+            <MoreHorizontal className="h-5 w-5" />
+          </a>
+        )}
       </div>
 
       {/* Summary card */}
-      <a href={'#/complaint/' + g.id} className="mt-5 flex items-center gap-4 rounded-[24px] border border-line bg-bg p-4 transition hover:border-clay/50 md:mt-4 md:p-5">
+      <a href={g.public ? '#/track' : '#/complaint/' + g.id} className="mt-5 flex items-center gap-4 rounded-[24px] border border-line bg-bg p-4 transition hover:border-clay/50 md:mt-4 md:p-5">
         <div className="h-[70px] w-[74px] shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] md:h-[84px] md:w-[96px]">
           <img src={g.image || g.mobileImage || '/img/track-road.jpg'} alt="" decoding="async" className="h-full w-full object-cover" />
         </div>
@@ -144,7 +178,7 @@ function TrackDetail({ g }) {
                   {e.title === 'Evidence Uploaded' && <div className="grid h-10 w-9 shrink-0 place-items-center rounded-xl bg-bluesoft text-blue"><FileText className="h-5 w-5" /></div>}
                 </div>
                 {(highlighted || e.note) && <p className={'mt-1 text-[13px] leading-relaxed ' + (highlighted ? 'text-ink' : 'text-muted')}>{e.note}</p>}
-                {highlighted && isAwaiting && (
+                {highlighted && isAwaiting && !g.public && (
                   <div className="mt-3 rounded-2xl bg-[var(--amber-soft)] p-4">
                     <p className="text-[13px] leading-relaxed text-ink">Your confirmation is required to close this grievance.</p>
                     <button onClick={() => navigate('complaint/' + g.id)} className="mt-3 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#f0c79d] px-5 text-sm font-semibold text-[#4a2a12] transition hover:bg-[#eab984] sm:w-auto">
@@ -152,7 +186,7 @@ function TrackDetail({ g }) {
                     </button>
                   </div>
                 )}
-                {highlighted && !isAwaiting && g.status !== 'disputed' && g.status !== 'verified' && (
+                {highlighted && !isAwaiting && !g.public && g.status !== 'disputed' && g.status !== 'verified' && (
                   <div className="mt-3 rounded-2xl bg-[var(--amber-soft)] p-4">
                     <p className="text-[13px] leading-relaxed text-ink">The department is working on this case. This demo button plays the officer’s next step.</p>
                     <button
@@ -176,7 +210,9 @@ function TrackDetail({ g }) {
             <div>
               <p className="text-[15px] font-bold text-ink">Verified Resolved</p>
               <p className="mt-1 text-[13px] leading-relaxed text-ink/80">
-                You confirmed this resolution on {fmtDate(g.verification.at)}. The case is closed and recorded for audit.
+                {g.verification?.at
+                  ? 'You confirmed this resolution on ' + fmtDate(g.verification.at) + '. The case is closed and recorded for audit.'
+                  : 'The citizen confirmed this resolution. The case is closed and recorded for audit.'}
               </p>
             </div>
           </div>
@@ -187,10 +223,14 @@ function TrackDetail({ g }) {
               <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
               <div>
                 <p className="text-[15px] font-bold text-ink">Closure Disputed</p>
-                <p className="mt-1 text-[13px] leading-relaxed text-ink/80">You rejected the closure on {fmtDate(g.verification.at)}. The case is reopened and stays in the audit history.</p>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink/80">
+                  {g.verification?.at
+                    ? 'You rejected the closure on ' + fmtDate(g.verification.at) + '. The case is reopened and stays in the audit history.'
+                    : 'The citizen disputed this closure. The case is reopened and stays in the audit history.'}
+                </p>
               </div>
             </div>
-            {active && (
+            {active && !g.public && (
               <button
                 onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
                 className="mt-4 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-brandink transition hover:opacity-90 sm:w-auto"
@@ -209,14 +249,20 @@ function TrackDetail({ g }) {
           <div>
             <p className="text-[12px] text-muted">Estimated Deadline</p>
             <p className="text-[17px] font-bold text-ink">{g.status === 'verified' ? 'Closed' : sla.text}</p>
-            <p className="text-[11px] text-muted">Due {fmtDate(new Date(new Date(g.filedAt).getTime() + g.slaDays * 86400000).toISOString())}</p>
+            <p className="text-[11px] text-muted">
+              {g.slaDays != null
+                ? 'Due ' + fmtDate(new Date(new Date(g.filedAt).getTime() + g.slaDays * 86400000).toISOString())
+                : 'Deadline starts when the department assigns an officer.'}
+            </p>
           </div>
         </div>
       </div>
 
-      <p className="mt-5 text-center text-xs text-muted">
-        Transfer history, officer remarks and evidence are in <a href={'#/complaint/' + g.id} className="font-semibold text-clay hover:underline">Complaint Details</a>.
-      </p>
+      {!g.public && (
+        <p className="mt-5 text-center text-xs text-muted">
+          Transfer history, officer remarks and evidence are in <a href={'#/complaint/' + g.id} className="font-semibold text-clay hover:underline">Complaint Details</a>.
+        </p>
+      )}
     </>
   )
 }
@@ -255,7 +301,25 @@ function NotFound({ id }) {
 
 export default function Track({ id }) {
   const { state } = useApp()
-  const g = id ? state.grievances.find((x) => x.id.toUpperCase() === id.toUpperCase()) : null
+  const local = id ? state.grievances.find((x) => x.id.toUpperCase() === id.toUpperCase()) : null
+  const [live, setLive] = useState({ key: '', status: 'idle', data: null })
+
+  useEffect(() => {
+    if (!id || local) return
+    let cancelled = false
+    setLive({ key: id, status: 'loading', data: null })
+    apiRequest('/api/public/grievances/' + encodeURIComponent(id), { authenticated: false, retryOnUnauthorized: false })
+      .then((envelope) => {
+        if (!cancelled) setLive({ key: id, status: 'ready', data: mapPublicGrievance(envelope.data) })
+      })
+      .catch(() => {
+        if (!cancelled) setLive({ key: id, status: 'missing', data: null })
+      })
+    return () => { cancelled = true }
+  }, [id, local])
+
+  const liveReady = live.key === id
+  const g = local || (liveReady ? live.data : null)
   const showDetail = !!id
 
   return (
@@ -265,7 +329,11 @@ export default function Track({ id }) {
           <SearchPanel go={(v) => navigate('track/' + v)} />
         </aside>
         <section className={(showDetail ? '' : 'hidden md:block ') + 'min-w-0 rounded-[28px] border border-line bg-surface p-5 shadow-card md:p-7 lg:p-9'}>
-          {g ? <div className="animate-rise"><TrackDetail g={g} /></div> : id ? <NotFound id={id} /> : <EmptyDetail />}
+          {g
+            ? <div className="animate-rise"><TrackDetail g={g} /></div>
+            : id && liveReady && live.status === 'loading'
+              ? <div className="grid min-h-[320px] place-items-center text-sm text-muted" role="status">Looking up your tracking ID...</div>
+              : id ? <NotFound id={id} /> : <EmptyDetail />}
         </section>
       </div>
     </div>

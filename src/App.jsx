@@ -2,7 +2,6 @@ import { Component, lazy, Suspense, useState } from 'react'
 import { Sun, Moon, Home as HomeIcon, Search, BarChart3, User, LogOut } from 'lucide-react'
 import { useApp } from './store.jsx'
 import { Logo, Sheet, Btn, FieldError } from './components/ui.jsx'
-import { cleanInput, cleanLine, validateName, validatePhone, useActionGuard } from './security.js'
 import { navigate, safeDecode, useRoute } from './router.js'
 import Home from './pages/Home.jsx'
 
@@ -132,86 +131,73 @@ function MobileNav({ route }) {
 }
 
 function LoginSheet({ open, onClose }) {
-  const { dispatch } = useApp()
-  const [name, setName] = useState('Onkar Mukewar')
-  const [phone, setPhone] = useState('9876543210')
-  const [role, setRole] = useState('citizen')
-  const [touched, setTouched] = useState({})
-  const [tried, setTried] = useState(false)
-  const [busy, run] = useActionGuard()
-  const nameErr = tried || touched.name ? validateName(name) : ''
-  const phoneErr = tried || touched.phone ? validatePhone(phone) : ''
+  const { signIn } = useApp()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
 
-  const submit = () =>
-    run(() => {
-      if (validateName(name) || validatePhone(phone)) {
-        setTried(true)
-        return false
-      }
-      dispatch({ type: 'SIGN_IN', payload: { name: cleanLine(name), phone, role } })
-      setTouched({})
-      setTried(false)
+  const submit = async () => {
+    if (busy) return
+    if (!email.trim() || !password) {
+      setError('Enter your email and password.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const user = await signIn(email.trim(), password)
+      setEmail('')
+      setPassword('')
       onClose()
-      navigate(role === 'officer' ? 'officer' : 'profile')
-      return true
-    })
+      if (user?.role === 'OFFICER') navigate('officer')
+      else if (user?.role === 'OVERSIGHT') navigate('transparency')
+      else navigate('profile')
+    } catch (err) {
+      setError(err?.message || 'Sign in failed. Check your details and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <Sheet open={open} onClose={onClose} title="Welcome to The Loop">
       <p className="mb-5 text-sm text-muted">
-        This is a prototype. Sign in with the demo account to file, track and verify grievances. Your number is shown masked.
+        Sign in with your account email and password to file, track and verify grievances.
       </p>
-      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Full name</label>
+      <label htmlFor="login-email" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">Email</label>
       <input
-        value={name}
-        onChange={(e) => setName(cleanInput(e.target.value).slice(0, 60))}
-        onBlur={() => setTouched((t) => ({ ...t, name: true }))}
-        maxLength={60}
-        autoComplete="name"
-        aria-invalid={!!nameErr}
+        id="login-email"
+        type="email"
+        autoComplete="username"
+        maxLength={254}
+        value={email}
+        onChange={(e) => { setEmail(e.target.value); if (error) setError('') }}
+        placeholder="you@example.com"
         className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
       />
-      <FieldError>{nameErr}</FieldError>
-      <label className="mb-1 mt-4 block text-xs font-semibold uppercase tracking-wide text-muted">Mobile number</label>
+      <label htmlFor="login-password" className="mb-1 mt-4 block text-xs font-semibold uppercase tracking-wide text-muted">Password</label>
       <input
-        value={phone}
-        onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
-        onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
-        inputMode="numeric"
-        autoComplete="tel"
-        aria-invalid={!!phoneErr}
+        id="login-password"
+        type="password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => { setPassword(e.target.value); if (error) setError('') }}
+        onKeyDown={(e) => { if (e.key === 'Enter') void submit() }}
         className="w-full rounded-2xl border border-line bg-bg px-4 py-3 text-base text-ink outline-none focus:border-clay sm:text-sm"
       />
-      <FieldError>{phoneErr}</FieldError>
-      <p className="mb-1 mt-5 block text-xs font-semibold uppercase tracking-wide text-muted">Sign in as</p>
-      <div className="mb-6 inline-flex w-full rounded-full border border-line bg-bg p-1" role="radiogroup" aria-label="Account type">
-        {[
-          { id: 'citizen', label: 'Citizen' },
-          { id: 'officer', label: 'Officer (demo)' },
-        ].map((r) => (
-          <button
-            key={r.id}
-            type="button"
-            role="radio"
-            aria-checked={role === r.id}
-            onClick={() => setRole(r.id)}
-            className={'flex-1 rounded-full px-4 py-2 text-[13px] font-semibold transition ' + (role === r.id ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
-      <Btn variant="dark" className="w-full" disabled={busy} onClick={submit}>
-        {busy ? 'Signing in...' : role === 'officer' ? 'Continue as Officer' : 'Continue as Citizen'}
+      <FieldError>{error}</FieldError>
+      <Btn variant="dark" className="mt-6 w-full" disabled={busy} onClick={() => { void submit() }}>
+        {busy ? 'Signing in...' : 'Sign in'}
       </Btn>
-      <p className="mt-3 text-center text-xs text-muted">Demo mode · no OTP · no real data is stored</p>
+      <p className="mt-3 text-center text-xs text-muted">Use the demo account credentials from your setup.</p>
     </Sheet>
   )
 }
 
 export default function App() {
   const route = useRoute()
-  const { state, dispatch } = useApp()
+  const { dispatch, signOut } = useApp()
   const [loginOpen, setLoginOpen] = useState(false)
 
   const seg = route.split('/')
@@ -263,8 +249,8 @@ export default function App() {
           <div className="flex items-center gap-5">
             <a href="#/transparency" className="hover:text-ink">Transparency</a>
             <a href="#/officer" className="hover:text-ink">Officer Workspace</a>
-            <button onClick={() => dispatch({ type: 'SIGN_OUT' })} className="inline-flex items-center gap-1.5 hover:text-ink">
-              <LogOut className="h-4 w-4" /> Reset session
+            <button onClick={() => { void signOut() }} className="inline-flex items-center gap-1.5 hover:text-ink">
+              <LogOut className="h-4 w-4" /> Sign out
             </button>
           </div>
         </div>

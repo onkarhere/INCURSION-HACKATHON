@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
 import { maskPhone, cleanLine } from './security.js'
+import { apiRequest, bootstrapSession, login as apiLogin, logout as apiLogout,
+  setAuthChangeHandler, setSessionExpiredHandler } from './api/client.js'
 
 const KEY = 'the-loop-v1'
 
@@ -268,6 +270,22 @@ function reducer(state, action) {
       const role = action.payload?.role === 'officer' ? 'officer' : 'citizen'
       return { ...state, user: { ...state.user, signedIn: true, name, phone, role } }
     }
+    case 'SESSION_USER': {
+      const account = action.payload
+      if (!account) return { ...state, user: { ...DEFAULT_USER, signedIn: false, role: 'citizen' } }
+      return {
+        ...state,
+        user: {
+          ...state.user,
+          signedIn: true,
+          name: account.name || account.email || state.user.name,
+          email: account.email || '',
+          citizenId: account.citizenId || state.user.citizenId,
+          phone: '',
+          role: account.role || 'citizen',
+        },
+      }
+    }
     case 'SIGN_OUT':
       return { ...state, user: { ...state.user, signedIn: false, role: 'citizen' } }
     case 'SET_ROLE':
@@ -283,8 +301,16 @@ function reducer(state, action) {
 
 const Ctx = createContext(null)
 
+function roleForUi(role) {
+  if (role === 'OFFICER') return 'officer'
+  if (role === 'ASSIGNER') return 'assigner'
+  if (role === 'OVERSIGHT') return 'oversight'
+  return 'citizen'
+}
+
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, undefined, load)
+  const [session, setSession] = useState({ status: 'loading', user: null })
 
   useEffect(() => {
     try {
@@ -300,7 +326,57 @@ export function AppProvider({ children }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1411' : '#fbf4ec')
   }, [state.theme])
 
-  const api = useMemo(() => ({ state, dispatch }), [state])
+  useEffect(() => {
+    let cancelled = false
+    const apply = (user) => {
+      if (cancelled) return
+      setSession({ status: 'ready', user: user || null })
+    }
+    bootstrapSession().then(apply).catch(() => apply(null))
+    setSessionExpiredHandler(() => apply(null))
+    const stop = setAuthChangeHandler((type) => {
+      if (type === 'session-changed') {
+        bootstrapSession().then(apply).catch(() => apply(null))
+      } else {
+        apply(null)
+      }
+    })
+    return () => {
+      cancelled = true
+      try { stop?.() } catch {}
+    }
+  }, [])
+
+  useEffect(() => {
+    if (session.status !== 'ready') return
+    if (!session.user) {
+      dispatch({ type: 'SESSION_USER', payload: null })
+      return
+    }
+    dispatch({
+      type: 'SESSION_USER',
+      payload: {
+        name: session.user.displayName || session.user.email,
+        email: session.user.email,
+        role: roleForUi(session.user.role),
+      },
+    })
+  }, [session])
+
+  const signIn = async (email, password) => {
+    const data = await apiLogin(email, password)
+    setSession({ status: 'ready', user: data.user || null })
+    return data.user
+  }
+
+  const signOut = async () => {
+    try { await apiLogout() } finally {
+      setSession({ status: 'ready', user: null })
+      dispatch({ type: 'SIGN_OUT' })
+    }
+  }
+
+  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest }), [state, session])
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 
@@ -341,6 +417,7 @@ export function timeAgo(iso) {
 }
 
 export function slaInfo(g) {
+  if (g.slaDays == null) return { due: null, text: 'Awaiting assignment', overdue: false, done: g.status === 'verified' }
   const due = new Date(g.filedAt).getTime() + g.slaDays * 86400000
   const left = due - Date.now()
   if (g.status === 'verified') return { due, text: 'Closed on time', overdue: false, done: true }

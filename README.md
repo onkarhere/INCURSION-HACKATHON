@@ -56,6 +56,6 @@ The backend tests create and drop temporary schemas in the configured database. 
 
 ## Notes
 
-- The frontend currently shows the local demo UI from the earlier preview. Live API pages and live Profile notifications are in branch history and will be reconnected in Phase 3.
+- The frontend keeps the preview-site UI and is being reconnected to the live API in Phase 3. Live email/password sign-in and public tracking lookup are connected. Filing, Profile complaints and notifications, officer and assigner workspaces, and transparency are still local demo data for now.
 - Backend state and remaining work are in `server/STATUS.md`.
 - Never commit `server/.env` or any database password.

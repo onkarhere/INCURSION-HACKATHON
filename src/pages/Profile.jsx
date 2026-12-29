@@ -26,7 +26,7 @@ function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
 }
 
 export default function Profile({ onLogin }) {
-  const { state, dispatch } = useApp()
+  const { state, dispatch, signOut } = useApp()
   const d = derive(state)
   const [open, setOpen] = useState('')
   const dark = state.theme === 'dark'
@@ -62,7 +62,9 @@ export default function Profile({ onLogin }) {
             <p className="mt-0.5 text-[14px] text-muted">Citizen ID: {user.citizenId}</p>
             {user.phone && <p className="mt-0.5 text-[13px] text-muted">Mobile: {user.phone}</p>}
             <p className="mt-1.5 inline-flex items-center rounded-full bg-surface2 px-2.5 py-1 text-[11px] font-semibold text-muted">
-              {user.role === 'officer' ? 'Officer role (demo)' : 'Citizen role'}
+              {user.signedIn
+                ? (user.role === 'officer' ? 'Officer' : user.role === 'assigner' ? 'Assigner' : user.role === 'oversight' ? 'Oversight' : 'Citizen')
+                : 'Citizen role (demo)'}
             </p>
             {!user.signedIn && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
@@ -153,7 +155,7 @@ export default function Profile({ onLogin }) {
                 {user.signedIn && (
                   <button
                     onClick={() => {
-                      dispatch({ type: 'SIGN_OUT' })
+                      void signOut()
                       navigate('')
                     }}
                     className="flex min-h-[48px] w-full items-center gap-2 rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-danger"
