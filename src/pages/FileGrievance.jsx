@@ -192,8 +192,97 @@ export default function FileGrievance() {
   const [fileError, setFileError] = useState('')
   const fileRef = useRef(null)
   const idRef = useRef(0)
+  const formRef = useRef(null)
+  const [kbInset, setKbInset] = useState(0)
 
   useEffect(() => () => clearTimeout(copyTimer.current), [])
+
+  // Keep the focused field above the on-screen keyboard on phones and tablets.
+  // iOS shrinks only the visual viewport, so we scroll the page ourselves.
+  useEffect(() => {
+    const form = formRef.current
+    const vv = window.visualViewport
+    if (!form) return
+    const compact = window.matchMedia('(max-width: 767px)')
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const timers = new Set()
+    let active = null
+    let raf = 0
+
+    const keyboardInset = () => {
+      if (!vv) return 0
+      return Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
+    }
+
+    const reveal = (smooth = true) => {
+      if (!active || !active.isConnected || !compact.matches) return
+      const r = active.getBoundingClientRect()
+      const bandTop = vv ? vv.offsetTop : 0
+      const bandBottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+      // Leave room for the sticky action bar while the keyboard is closed.
+      const clearance = keyboardInset() > 120 ? 16 : 96
+      const pad = 16
+      if (r.top >= bandTop + pad && r.bottom <= bandBottom - clearance) return
+      const target = bandTop + (bandBottom - bandTop - clearance) / 2
+      const delta = r.top + r.height / 2 - target
+      window.scrollBy({ top: delta, behavior: smooth && !reduce.matches ? 'smooth' : 'instant' })
+    }
+
+    const sync = () => {
+      const inset = compact.matches ? keyboardInset() : 0
+      setKbInset((prev) => (Math.abs(prev - inset) > 1 ? inset : prev))
+    }
+
+    const clearTimers = () => {
+      timers.forEach(clearTimeout)
+      timers.clear()
+    }
+
+    const isTextField = (el) =>
+      !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['file', 'checkbox', 'radio', 'button', 'submit'].includes(el.type)))
+
+    const onFocusIn = (e) => {
+      if (!isTextField(e.target)) return
+      active = e.target
+      clearTimers()
+      // The keyboard animates in, so check again as it opens.
+      ;[50, 250, 450, 650].forEach((ms) => {
+        const id = setTimeout(() => {
+          timers.delete(id)
+          reveal()
+        }, ms)
+        timers.add(id)
+      })
+    }
+
+    const onFocusOut = () => {
+      active = null
+      clearTimers()
+    }
+
+    const onViewport = () => {
+      sync()
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => reveal(false))
+    }
+
+    form.addEventListener('focusin', onFocusIn)
+    form.addEventListener('focusout', onFocusOut)
+    vv?.addEventListener('resize', onViewport)
+    vv?.addEventListener('scroll', onViewport)
+    compact.addEventListener('change', sync)
+    window.addEventListener('orientationchange', onViewport)
+    return () => {
+      clearTimers()
+      cancelAnimationFrame(raf)
+      form.removeEventListener('focusin', onFocusIn)
+      form.removeEventListener('focusout', onFocusOut)
+      vv?.removeEventListener('resize', onViewport)
+      vv?.removeEventListener('scroll', onViewport)
+      compact.removeEventListener('change', sync)
+      window.removeEventListener('orientationchange', onViewport)
+    }
+  }, [])
 
   const cat = CATEGORIES.find((c) => c.id === categoryId)
   const hasPlace = address.trim().length >= 5 || !!coords
@@ -428,7 +517,11 @@ export default function FileGrievance() {
   const placeLine = [loc.address, loc.landmark, loc.city].filter(Boolean).join(', ')
 
   return (
-    <div className="mx-auto w-full max-w-[600px] px-5 pb-10 pt-5 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10">
+    <div
+      ref={formRef}
+      style={kbInset > 120 ? { paddingBottom: kbInset + 32 } : undefined}
+      className="mx-auto w-full max-w-[600px] px-5 pb-10 pt-5 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10"
+    >
       <div className="flex items-center gap-4">
         <button onClick={back} aria-label="Go back" className="grid h-10 w-10 place-items-center rounded-full text-ink hover:bg-surface2">
           <ArrowLeft className="h-5 w-5" />
