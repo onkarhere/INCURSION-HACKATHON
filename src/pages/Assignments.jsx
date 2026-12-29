@@ -63,6 +63,10 @@ export default function Assignments() {
   const [assignment, setAssignment] = useState(null)
   const [assignmentError, setAssignmentError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [escalations, setEscalations] = useState({ loading: true, error: '', items: [], total: 0 })
+  const [checking, setChecking] = useState(false)
+  const [checkMessage, setCheckMessage] = useState('')
+  const [escalationRevision, setEscalationRevision] = useState(0)
   const submitLock = useRef(false)
 
   useEffect(() => {
@@ -146,6 +150,40 @@ export default function Assignments() {
       })
     return () => { active = false }
   }, [apiRequest, selectedId, selectedDepartmentId, userId])
+
+  useEffect(() => {
+    if (session.user?.role !== 'ASSIGNER') return
+    let active = true
+    setEscalations((prev) => ({ ...prev, loading: true, error: '' }))
+    apiRequest('/api/assignments/escalations?limit=25')
+      .then((response) => {
+        const data = response?.data
+        if (!Array.isArray(data?.items)) throw new Error('The escalation list response was invalid.')
+        if (!active) return
+        setEscalations({ loading: false, error: '', items: data.items, total: data.total || data.items.length })
+      })
+      .catch((error) => {
+        if (!active) return
+        setEscalations({ loading: false, error: messageFor(error, 'Could not load escalations.'), items: [], total: 0 })
+      })
+    return () => { active = false }
+  }, [apiRequest, escalationRevision, session.user?.role])
+
+  const runCheck = async () => {
+    if (checking) return
+    setChecking(true)
+    setCheckMessage('')
+    try {
+      const response = await apiRequest('/api/assignments/escalations/check', { method: 'POST' })
+      const data = response?.data || {}
+      setCheckMessage(`Overdue check done. New escalations: ${data.created ?? 0}. Closed: ${data.closed ?? 0}.`)
+      setEscalationRevision((revision) => revision + 1)
+    } catch (error) {
+      setCheckMessage(messageFor(error, 'The overdue check could not be run.'))
+    } finally {
+      setChecking(false)
+    }
+  }
 
   const refreshQueue = () => setQueueRevision((revision) => revision + 1)
   const refreshDetail = () => setDetailRevision((revision) => revision + 1)
@@ -320,6 +358,48 @@ export default function Assignments() {
           )}
         </section>
       </div>
+
+      <section className="mt-6 rounded-[28px] border border-line bg-surface p-5 shadow-card lg:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[15px] font-bold text-ink">Escalations</p>
+            <p className="mt-1 text-xs text-muted">Overdue cases and disputed follow-ups that need attention.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn variant="outline" onClick={runCheck} disabled={checking}>
+              {checking ? 'Checking...' : 'Run overdue check'}
+            </Btn>
+            <Btn variant="outline" onClick={() => setEscalationRevision((revision) => revision + 1)} disabled={escalations.loading} aria-label="Refresh escalations">
+              <RefreshCw className={'h-4 w-4 ' + (escalations.loading ? 'animate-spin' : '')} /> Refresh
+            </Btn>
+          </div>
+        </div>
+        {checkMessage && <p className="mt-3 rounded-2xl border border-line bg-bg px-4 py-3 text-sm text-ink" role="status">{checkMessage}</p>}
+        {escalations.loading && <p className="mt-4 rounded-2xl bg-bg px-4 py-6 text-center text-sm text-muted" role="status">Loading escalations...</p>}
+        {!escalations.loading && escalations.error && (
+          <div className="mt-4 rounded-2xl border border-danger/20 bg-dangersoft p-4" role="alert">
+            <p className="text-sm text-danger">{escalations.error}</p>
+          </div>
+        )}
+        {!escalations.loading && !escalations.error && escalations.items.length === 0 && (
+          <p className="mt-4 rounded-2xl bg-bg px-4 py-6 text-center text-sm text-muted">No escalations recorded yet.</p>
+        )}
+        {!escalations.loading && !escalations.error && escalations.items.length > 0 && (
+          <div className="mt-4 space-y-2">
+            {escalations.items.map((item) => (
+              <div key={item.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-bg p-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-surface2 text-clay"><AlertTriangle className="h-5 w-5" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13.5px] font-semibold text-ink">{item.title}</p>
+                  <p className="truncate text-[11.5px] text-muted">{item.trackingId} · {categoryName(item.category)} · {item.department || 'Unassigned'}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">{item.kind === 'DISPUTE_FOLLOWUP' ? 'Dispute follow-up' : 'Department deadline'} · Level {item.level} · Triggered {displayDate(item.triggeredAt)}</p>
+                </div>
+                <span className={'rounded-full px-3 py-1 text-[11.5px] font-semibold ' + (item.status === 'OPEN' ? 'bg-dangersoft text-danger' : item.status === 'ACKNOWLEDGED' ? 'bg-ambersoft text-amber' : 'bg-sagesoft text-sage')}>{item.status}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

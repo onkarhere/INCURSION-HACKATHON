@@ -11,18 +11,35 @@ const PRIORITY_STYLE = {
   Low: { cls: 'bg-bluesoft text-blue', label: 'Low Priority' },
 }
 
-function VerifySheet({ g, open, onClose }) {
-  const { dispatch } = useApp()
+function VerifySheet({ g, open, onClose, onDone }) {
+  const { dispatch, apiRequest } = useApp()
   const [rating, setRating] = useState(5)
   const [note, setNote] = useState('')
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
   const [busy, run] = useActionGuard()
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
 
   const confirm = () =>
-    run(() => {
-      dispatch({ type: 'VERIFY', payload: { id: g.id, note: cleanInput(note).trim(), rating } })
+    run(async () => {
+      setError('')
+      const text = cleanInput(note).trim()
+      if (g.live) {
+        try {
+          const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/verification`, {
+            method: 'POST',
+            body: { expectedVersion: g.version, rating, ...(text ? { comment: text } : {}) },
+          })
+          if (!res?.data) throw new Error('The server did not confirm your response.')
+        } catch (err) {
+          setError(err?.message || 'Your verification could not be saved. Try again.')
+          return false
+        }
+        onDone?.()
+      } else {
+        dispatch({ type: 'VERIFY', payload: { id: g.id, note: text, rating } })
+      }
       setDone(true)
       timer.current = setTimeout(() => {
         setDone(false)
@@ -44,7 +61,7 @@ function VerifySheet({ g, open, onClose }) {
       ) : (
         <>
           <p className="text-sm leading-relaxed text-muted">
-            You are confirming that the issue in <strong className="text-ink">{g.id}</strong> is fixed. This closes the case as <strong className="text-ink">Verified Resolved</strong>.
+            You are confirming that the issue in <strong className="text-ink">{g.trackingId || g.id}</strong> is fixed. This closes the case as <strong className="text-ink">Verified Resolved</strong>.
           </p>
           <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Rate the resolution</p>
           <div className="mt-2 flex gap-1.5" role="radiogroup" aria-label="Rating">
@@ -64,6 +81,7 @@ function VerifySheet({ g, open, onClose }) {
             placeholder="What was fixed?"
             className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
           />
+          {error && <p role="alert" className="mt-3 rounded-xl border border-danger/30 bg-dangersoft px-3 py-2 text-sm text-danger">{error}</p>}
           <button
             onClick={confirm}
             disabled={busy || done}
@@ -78,10 +96,11 @@ function VerifySheet({ g, open, onClose }) {
   )
 }
 
-function DisputeSheet({ g, open, onClose }) {
-  const { dispatch } = useApp()
+function DisputeSheet({ g, open, onClose, onDone }) {
+  const { dispatch, apiRequest } = useApp()
   const [reason, setReason] = useState('')
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
   const [busy, run] = useActionGuard()
   const timer = useRef(null)
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -89,9 +108,26 @@ function DisputeSheet({ g, open, onClose }) {
   const reasonErr = validateReason(reason)
 
   const confirm = () =>
-    run(() => {
+    run(async () => {
       if (validateReason(reason)) return false
-      dispatch({ type: 'DISPUTE', payload: { id: g.id, reason: cleanInput(reason).trim() } })
+      setError('')
+      const text = cleanInput(reason).trim()
+      if (g.live) {
+        const reasonCode = /partial/i.test(text) ? 'PARTIALLY_FIXED' : /return/i.test(text) ? 'PROBLEM_RETURNED' : 'WORK_NOT_DONE'
+        try {
+          const res = await apiRequest(`/api/grievances/${encodeURIComponent(g.id)}/disputes`, {
+            method: 'POST',
+            body: { expectedVersion: g.version, reasonCode, explanation: text },
+          })
+          if (!res?.data) throw new Error('The server did not confirm your response.')
+        } catch (err) {
+          setError(err?.message || 'Your dispute could not be saved. Try again.')
+          return false
+        }
+        onDone?.()
+      } else {
+        dispatch({ type: 'DISPUTE', payload: { id: g.id, reason: text } })
+      }
       setDone(true)
       timer.current = setTimeout(() => {
         setDone(false)
@@ -113,7 +149,7 @@ function DisputeSheet({ g, open, onClose }) {
       ) : (
         <>
           <p className="text-sm leading-relaxed text-muted">
-            Rejecting the closure reopens <strong className="text-ink">{g.id}</strong>. The dispute stays in the audit history and the case cannot become Verified Resolved until you accept a new fix.
+            Rejecting the closure reopens <strong className="text-ink">{g.trackingId || g.id}</strong>. The dispute stays in the audit history and the case cannot become Verified Resolved until you accept a new fix.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             {quick.map((q) => (
@@ -133,6 +169,7 @@ function DisputeSheet({ g, open, onClose }) {
             className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
           />
           {reason.length > 0 && <FieldError>{reasonErr}</FieldError>}
+          {error && <p role="alert" className="mt-3 rounded-xl border border-danger/30 bg-dangersoft px-3 py-2 text-sm text-danger">{error}</p>}
           <button
             onClick={confirm}
             disabled={busy || done || !!reasonErr}
@@ -148,13 +185,113 @@ function DisputeSheet({ g, open, onClose }) {
   )
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const LIVE_STATUS = {
+  FILED: 'filed', ASSIGNED: 'assigned', IN_PROGRESS: 'in_progress',
+  AWAITING_CITIZEN_VERIFICATION: 'resolved', DISPUTED: 'disputed', VERIFIED_RESOLVED: 'verified',
+}
+const niceEvent = (value = '') => value.toLowerCase().replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
+const liveSize = (bytes) => {
+  const value = Number(bytes) || 0
+  if (value >= 1048576) return (value / 1048576).toFixed(1) + ' MB'
+  return Math.max(1, Math.round(value / 1024)) + ' KB'
+}
+
+function liveToCase(d) {
+  const attempts = d.resolutionAttempts || []
+  const last = attempts[attempts.length - 1]
+  const evidence = (d.evidence || []).map((e) => ({ name: e.filename || e.original_filename || 'evidence', size: liveSize(e.sizeBytes ?? e.size_bytes) }))
+  const resolution = last ? {
+    claimedAt: last.submittedAt,
+    remark: last.claimText,
+    evidence: (d.evidence || []).filter((e) => e.resolutionAttemptId === last.id).map((e) => ({ name: e.filename || 'evidence', size: liveSize(e.sizeBytes) })),
+  } : null
+  let verification = null
+  if (last?.verification) {
+    const v = last.verification
+    verification = v.outcome === 'ACCEPT'
+      ? { outcome: 'verified', at: v.respondedAt, note: v.note || 'No comment', rating: v.rating || 5 }
+      : { outcome: 'disputed', at: v.respondedAt, note: last.dispute?.explanation || v.note || 'Closure disputed', rating: v.rating }
+  }
+  const loc = d.location || {}
+  const hasCoords = loc.latitude !== null && loc.latitude !== undefined && loc.longitude !== null && loc.longitude !== undefined
+  const activeAssignment = [...(d.assignments || [])].reverse().find((a) => !a.ended_at && !a.endedAt)
+  return {
+    id: d.id,
+    trackingId: d.trackingId,
+    title: d.title,
+    categoryId: d.category,
+    description: d.description,
+    priority: d.priority ? d.priority[0] + d.priority.slice(1).toLowerCase() : 'Medium',
+    status: LIVE_STATUS[d.status] || 'filed',
+    filedAt: d.filedAt,
+    lastUpdateAt: d.updatedAt,
+    dept: d.department,
+    officer: activeAssignment?.officer || 'Department officer',
+    location: {
+      address: loc.address || '',
+      landmark: loc.landmark || '',
+      city: loc.city || '',
+      coords: hasCoords ? { lat: Number(loc.latitude), lng: Number(loc.longitude) } : null,
+    },
+    events: (d.timeline || []).map((e) => ({ at: e.createdAt, title: e.publicTitle || niceEvent(e.type), note: e.publicNote || '', actor: 'System' })),
+    evidence,
+    resolution,
+    verification,
+    version: d.version,
+    live: true,
+  }
+}
+
 export default function ComplaintDetails({ id }) {
-  const { state, dispatch } = useApp()
-  const g = state.grievances.find((x) => x.id.toUpperCase() === (id || '').toUpperCase())
+  const { state, dispatch, session, apiRequest } = useApp()
+  const isLiveId = UUID_RE.test(id || '')
+  const [live, setLive] = useState({ loading: isLiveId, error: '', data: null })
+  const [revision, setRevision] = useState(0)
   const [sheet, setSheet] = useState(null)
   const [showAll, setShowAll] = useState(false)
-  // Only the citizen role can confirm or dispute a closure.
-  const isOfficer = state.user.role === 'officer'
+
+  useEffect(() => {
+    if (!isLiveId) return
+    let active = true
+    setLive((prev) => ({ ...prev, loading: !prev.data, error: '' }))
+    apiRequest('/api/grievances/' + encodeURIComponent(id))
+      .then((response) => {
+        if (!active) return
+        if (!response?.data?.id) throw new Error('The grievance response was invalid.')
+        setLive({ loading: false, error: '', data: liveToCase(response.data) })
+      })
+      .catch((error) => {
+        if (!active) return
+        setLive({ loading: false, error: error?.status === 401 ? 'Sign in with the citizen account that filed this complaint.' : (error?.message || 'This grievance could not be loaded.'), data: null })
+      })
+    return () => { active = false }
+  }, [id, isLiveId, apiRequest, revision])
+
+  const g = isLiveId ? live.data : state.grievances.find((x) => x.id.toUpperCase() === (id || '').toUpperCase())
+
+  if (isLiveId && live.loading && !g) {
+    return (
+      <div className="mx-auto max-w-[620px] px-5 pb-10 pt-10">
+        <div className="rounded-3xl border border-line bg-surface p-8 text-center text-sm text-muted" role="status">Loading complaint details...</div>
+      </div>
+    )
+  }
+
+  if (isLiveId && live.error && !g) {
+    return (
+      <div className="mx-auto max-w-[620px] px-5 pb-10 pt-10">
+        <div className="rounded-3xl border border-line bg-surface p-8 text-center">
+          <p className="font-serif text-2xl font-semibold">Complaint not available</p>
+          <p className="mt-2 text-sm text-muted">{live.error}</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button onClick={() => setRevision((n) => n + 1)} className="min-h-[48px] rounded-full bg-brand px-6 text-sm font-semibold text-brandink">Try again</button>
+            <button onClick={() => navigate('track')} className="min-h-[48px] rounded-full border border-line px-6 text-sm font-semibold text-ink">Search complaints</button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   if (!g) {
     return (
@@ -175,6 +312,8 @@ export default function ComplaintDetails({ id }) {
     )
   }
 
+  const displayId = g.trackingId || g.id
+  const canRespond = g.live ? session?.user?.role === 'CITIZEN' : state.user.role === 'citizen'
   const pr = PRIORITY_STYLE[g.priority] || PRIORITY_STYLE.Medium
   const events = showAll || g.events.length <= 4 ? g.events : g.events.slice(0, 4)
   const statusLabel = { filed: 'Filed – Awaiting Assignment', assigned: 'Assigned to Officer', in_progress: 'Work in Progress', resolved: 'Awaiting Citizen Verification', verified: 'Verified Resolved', disputed: 'Closure Disputed – Under Review' }[g.status]
@@ -186,11 +325,11 @@ export default function ComplaintDetails({ id }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b from-bg2 to-transparent" />
       <div className="relative mx-auto max-w-[1240px] px-5 pb-12 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
         <div className="flex items-center gap-3">
-          <a href={'#/track/' + g.id} aria-label="Back to tracking" className="grid h-10 w-10 place-items-center rounded-full hover:bg-surface2">
+          <a href={'#/track/' + displayId} aria-label="Back to tracking" className="grid h-10 w-10 place-items-center rounded-full hover:bg-surface2">
             <ArrowLeft className="h-5 w-5" />
           </a>
           <h1 className="whitespace-nowrap text-[19px] font-semibold md:font-serif md:text-[28px] md:font-semibold">Complaint Details</h1>
-          <span className="ml-auto whitespace-nowrap font-serif text-[13px] font-bold tracking-wide text-clay md:text-[16px]">{g.id}</span>
+          <span className="ml-auto whitespace-nowrap font-serif text-[13px] font-bold tracking-wide text-clay md:text-[16px]">{displayId}</span>
         </div>
 
         <div className="mt-5 grid gap-5 md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] lg:gap-6">
@@ -291,9 +430,11 @@ export default function ComplaintDetails({ id }) {
                   <span className="font-semibold text-ink">Officer’s claim:</span> {g.resolution?.remark || 'Work completed.'}
                 </p>
                 <p className="mt-1 text-[12px] text-muted">Claimed on {fmtDate(g.resolution?.claimedAt || g.lastUpdateAt)}. The case stays unverified until you respond.</p>
-                {isOfficer ? (
+                {!canRespond ? (
                   <p className="mt-4 rounded-2xl border border-line bg-surface px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-                    Only the citizen can confirm or dispute this closure. Officer accounts cannot close a case.
+                    {session?.user?.role === 'CITIZEN' || state.user.role === 'citizen'
+                      ? 'Only the citizen who filed this complaint can confirm or dispute this closure.'
+                      : 'Sign in with the citizen account that filed this complaint to confirm or dispute this closure.'}
                   </p>
                 ) : (
                   <div className="mt-4 grid gap-2.5 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
@@ -332,14 +473,16 @@ export default function ComplaintDetails({ id }) {
                   <p className="text-[15px] font-bold">Closure Disputed</p>
                   <span className="ml-auto text-[12px] text-muted">{fmtDate(g.verification.at)}</span>
                 </div>
-                <p className="mt-2 text-[13.5px] leading-relaxed text-muted">Citizen disputed: “{g.verification.note}”</p>
+                <p className="mt-2 text-[13.5px] leading-relaxed text-muted">Citizen disputed: “{g.verification?.note}”</p>
                 <p className="mt-1 text-[12px] text-muted">The case is reopened. It cannot close until the officer acts again and the citizen confirms.</p>
-                <button
-                  onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                  className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
-                >
-                  <FastForward className="h-4 w-4" /> Simulate officer re-inspection (demo)
-                </button>
+                {!g.live && (
+                  <button
+                    onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
+                    className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
+                  >
+                    <FastForward className="h-4 w-4" /> Simulate officer re-inspection (demo)
+                  </button>
+                )}
               </div>
             )}
 
@@ -347,15 +490,19 @@ export default function ComplaintDetails({ id }) {
               <div className="rounded-[24px] border border-line bg-surface p-5">
                 <p className="text-[15px] font-bold">Not resolved yet</p>
                 <p className="mt-1 text-[13.5px] leading-relaxed text-muted">This case is still open. No closure has been claimed, so there is nothing to verify.</p>
-                <button
-                  onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
-                  className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
-                >
-                  <FastForward className="h-4 w-4" /> Simulate officer update (demo)
-                </button>
-                <a href={'#/officer/' + g.id} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay">
-                  Open in Officer Workspace <ArrowRight className="h-3.5 w-3.5" />
-                </a>
+                {!g.live && (
+                  <button
+                    onClick={() => dispatch({ type: 'SIMULATE_PROGRESS', id: g.id })}
+                    className="mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-brandink transition hover:opacity-90 sm:w-auto"
+                  >
+                    <FastForward className="h-4 w-4" /> Simulate officer update (demo)
+                  </button>
+                )}
+                {state.user.role === 'officer' && (
+                  <a href={'#/officer/' + g.id} className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay">
+                    Open in Officer Workspace <ArrowRight className="h-3.5 w-3.5" />
+                  </a>
+                )}
               </div>
             )}
           </div>
@@ -414,7 +561,7 @@ export default function ComplaintDetails({ id }) {
 
           {/* Footer link */}
           <div className="order-6 md:col-start-2 md:row-start-3">
-            <a href={'#/track/' + g.id} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border border-line px-5 text-sm font-semibold text-ink hover:bg-surface2">
+            <a href={'#/track/' + displayId} className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border border-line px-5 text-sm font-semibold text-ink hover:bg-surface2">
               Track this complaint status <ArrowRight className="h-4 w-4" />
             </a>
             <p className="mt-3 text-center text-[12px] leading-relaxed text-muted md:text-left">
@@ -424,8 +571,8 @@ export default function ComplaintDetails({ id }) {
         </div>
       </div>
 
-      {sheet === 'verify' && <VerifySheet g={g} open onClose={() => setSheet(null)} />}
-      {sheet === 'dispute' && <DisputeSheet g={g} open onClose={() => setSheet(null)} />}
+      {sheet === 'verify' && <VerifySheet g={g} open onClose={() => setSheet(null)} onDone={() => setRevision((n) => n + 1)} />}
+      {sheet === 'dispute' && <DisputeSheet g={g} open onClose={() => setSheet(null)} onDone={() => setRevision((n) => n + 1)} />}
     </div>
   )
 }

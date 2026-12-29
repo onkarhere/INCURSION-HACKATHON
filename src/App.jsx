@@ -13,6 +13,7 @@ const ComplaintDetails = lazy(() => import('./pages/ComplaintDetails.jsx'))
 const Transparency = lazy(() => import('./pages/Transparency.jsx'))
 const Profile = lazy(() => import('./pages/Profile.jsx'))
 const Officer = lazy(() => import('./pages/Officer.jsx'))
+const Assignments = lazy(() => import('./pages/Assignments.jsx'))
 
 function PageFallback() {
   return (
@@ -54,13 +55,14 @@ const NAV = [
 function Header({ route, onLogin, onAbout }) {
   const { state, dispatch } = useApp()
   const dark = state.theme === 'dark'
+  const navItems = state.user.role === 'assigner' ? [...NAV, { label: 'Assignments', to: 'assignments' }] : NAV
   return (
     <header className="sticky top-0 z-40 hidden border-b border-line/70 bg-bg/85 backdrop-blur-md md:block">
       <div className="mx-auto flex h-[66px] max-w-[1280px] items-center justify-between px-6 lg:h-[76px] lg:px-8">
         <Logo />
         <nav className="flex items-center gap-4 lg:gap-8" aria-label="Main">
-          {NAV.map((n) => {
-            const active = n.to === 'about' ? false : n.to === '' ? route === '' || route.startsWith('complaint') : route === n.to || (n.to === 'track' && route.startsWith('track')) || (n.to === 'officer' && route.startsWith('officer'))
+          {navItems.map((n) => {
+            const active = n.to === 'about' ? false : n.to === '' ? route === '' || route.startsWith('complaint') : route === n.to || (n.to === 'track' && route.startsWith('track')) || (n.to === 'officer' && route.startsWith('officer')) || (n.to === 'assignments' && route.startsWith('assignments'))
             return (
               <a
                 key={n.label}
@@ -256,6 +258,7 @@ export default function App() {
   else if (route === 'transparency') page = <Transparency />
   else if (route === 'profile') page = <Profile onLogin={openLogin} />
   else if (seg[0] === 'officer') page = <Officer id={safeDecode(seg[1])} onLogin={openLogin} />
+  else if (route === 'assignments') page = <Assignments />
   else page = <Home onLogin={openLogin} />
 
   const onAbout = () => {

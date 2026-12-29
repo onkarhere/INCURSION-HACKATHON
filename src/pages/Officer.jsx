@@ -172,12 +172,30 @@ function CasePanel({ g, onBack, onRefresh }) {
   const sla = slaInfo(g)
   const [note, setNote] = useState('')
   const [remark, setRemark] = useState('')
+  const [actionFile, setActionFile] = useState(null)
+  const [proofFile, setProofFile] = useState(null)
   const [flash, setFlash] = useState('')
   const [error, setError] = useState('')
   const [busy, run] = useActionGuard()
   const noteErr = note.trim() && looksUnsafe(note) ? 'Remove links or code from the action note.' : ''
   const remarkErr = validateRemark(remark)
   const displayId = g.trackingId || g.id
+
+  const checkLiveFile = (file) => {
+    if (!file) return ''
+    if (!/\.(jpe?g|png|pdf)$/i.test(file.name || '')) return 'Choose a JPG, PNG or PDF file.'
+    if (file.size > 10 * 1024 * 1024) return 'The file must be 10 MB or smaller.'
+    return ''
+  }
+
+  const uploadLiveFile = async (file) => {
+    const form = new FormData()
+    form.append('files', file)
+    const res = await apiRequest(`/api/officer/grievances/${encodeURIComponent(g.id)}/evidence`, { method: 'POST', body: form })
+    const id = res?.data?.items?.[0]?.id
+    if (!id) throw new Error('The server did not confirm the file upload.')
+    return id
+  }
 
   const saveAction = () =>
     run(async () => {
@@ -186,10 +204,13 @@ function CasePanel({ g, onBack, onRefresh }) {
       setError('')
       setFlash('')
       if (g.live) {
+        const fileProblem = checkLiveFile(actionFile)
+        if (fileProblem) { setError(fileProblem); return false }
         try {
+          const evidenceIds = actionFile ? [await uploadLiveFile(actionFile)] : []
           const res = await apiRequest(`/api/officer/grievances/${encodeURIComponent(g.id)}/actions`, {
             method: 'POST',
-            body: { actionType: 'SITE_VISIT', note: cleanInput(note).trim(), expectedVersion: g.version },
+            body: { actionType: 'SITE_VISIT', note: cleanInput(note).trim(), ...(evidenceIds.length ? { evidenceIds } : {}), expectedVersion: g.version },
           })
           if (!res?.data?.id) throw new Error('The server did not confirm the action record.')
         } catch (err) {
@@ -197,6 +218,7 @@ function CasePanel({ g, onBack, onRefresh }) {
           return false
         }
         setNote('')
+        setActionFile(null)
         setFlash('Action saved to the case history.')
         await onRefresh?.()
         return true
@@ -213,10 +235,13 @@ function CasePanel({ g, onBack, onRefresh }) {
       setError('')
       setFlash('')
       if (g.live) {
+        const fileProblem = checkLiveFile(proofFile)
+        if (fileProblem) { setError(fileProblem); return false }
         try {
+          const evidenceIds = proofFile ? [await uploadLiveFile(proofFile)] : []
           const res = await apiRequest(`/api/officer/grievances/${encodeURIComponent(g.id)}/resolution-attempts`, {
             method: 'POST',
-            body: { claimText: cleanInput(remark).trim(), expectedVersion: g.version },
+            body: { claimText: cleanInput(remark).trim(), ...(evidenceIds.length ? { evidenceIds } : {}), expectedVersion: g.version },
           })
           if (!res?.data?.id) throw new Error('The server did not confirm the resolution attempt.')
         } catch (err) {
@@ -224,6 +249,7 @@ function CasePanel({ g, onBack, onRefresh }) {
           return false
         }
         setRemark('')
+        setProofFile(null)
         setFlash('Closure claim submitted. The citizen must now verify it.')
         await onRefresh?.()
         return true
@@ -305,7 +331,11 @@ function CasePanel({ g, onBack, onRefresh }) {
               className="mt-3 w-full resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
             />
             {note.length > 0 && <FieldError>{noteErr}</FieldError>}
-            <p className="mt-1.5 text-[11px] text-muted">Notes only in this prototype. Photo upload comes next.</p>
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <span className="font-semibold text-ink">Photo or PDF (optional)</span>
+              <input type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={(e) => setActionFile(e.target.files?.[0] || null)} className="min-w-0 flex-1 text-[12px]" />
+            </label>
+            <p className="mt-1 text-[11px] text-muted">JPG, PNG or PDF up to 10 MB. {actionFile ? 'Selected: ' + cleanLine(actionFile.name) : 'No file selected.'}</p>
             <button
               onClick={saveAction}
               disabled={busy || !note.trim() || !!noteErr}
@@ -332,6 +362,11 @@ function CasePanel({ g, onBack, onRefresh }) {
               className="mt-3 w-full resize-none rounded-2xl border border-line bg-surface px-4 py-3 text-base leading-relaxed text-ink outline-none focus:border-clay sm:text-sm"
             />
             {remark.length > 0 && <FieldError>{remarkErr}</FieldError>}
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
+              <span className="font-semibold text-ink">Proof photo or PDF (optional)</span>
+              <input type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" onChange={(e) => setProofFile(e.target.files?.[0] || null)} className="min-w-0 flex-1 text-[12px]" />
+            </label>
+            <p className="mt-1 text-[11px] text-muted">JPG, PNG or PDF up to 10 MB. {proofFile ? 'Selected: ' + cleanLine(proofFile.name) : 'No file selected.'}</p>
             <button
               onClick={claimResolved}
               disabled={busy || !!remarkErr}

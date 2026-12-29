@@ -222,7 +222,7 @@ export default function Profile({ onLogin }) {
               {complaints.length > 0 && (
                 <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
                   {complaints.map((g) => (
-                    <a key={g.id} href={g.live ? '#/track/' + encodeURIComponent(g.trackingId) : '#/complaint/' + g.id} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 hover:border-clay/50">
+                    <a key={g.id} href={g.live ? '#/complaint/' + encodeURIComponent(g.id) : '#/complaint/' + g.id} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 hover:border-clay/50">
                       <div className="h-10 w-11 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
                         <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       </div>

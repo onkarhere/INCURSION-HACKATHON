@@ -45,7 +45,7 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, live Officer workspace, and live Profile complaints and notifications. Assigner workspace and escalations, complaint details and transparency are still local demo data for now.
+Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, live Officer workspace with evidence upload, live Profile complaints and notifications, live Complaint Details with citizen verify/dispute, live Assigner workspace with escalations, and live Transparency.
 
 Auto-routing: `POST /api/grievances` accepts an optional `autoAssign: true` flag (the filing UI sends it). The server then assigns the case to the first active officer of the routed department, using an active ASSIGNER/ADMIN as the assignment actor. It starts the SLA clock, writes the ASSIGNED audit event and notifies the officer. If no officer or actor exists, the case stays FILED.
 
