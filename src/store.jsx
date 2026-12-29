@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
-import { apiRequest, bootstrapSession, login as apiLogin, logout as apiLogout, setSessionExpiredHandler } from './api/client.js'
+import { apiRequest, bootstrapSession, clearClientSession, login as apiLogin, logout as apiLogout,
+  rebootstrapSession, setAuthChangeHandler, setSessionExpiredHandler } from './api/client.js'
 
 const THEME_KEY = 'the-loop-theme'
 
@@ -256,16 +257,34 @@ export function AppProvider({ children }) {
     let mounted = true
     const expire = () => {
       if (!mounted) return
+      clearClientSession()
       dispatch({ type: 'RESET' })
+      citizenListRevision.current += 1
+      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
       setSession({ status: 'unauthenticated', user: null })
     }
     setSessionExpiredHandler(expire)
+    const removeAuthChangeHandler = setAuthChangeHandler(async (type) => {
+      if (!mounted) return
+      if (type !== 'session-changed') {
+        expire()
+        return
+      }
+      clearClientSession()
+      dispatch({ type: 'RESET' })
+      citizenListRevision.current += 1
+      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
+      setSession({ status: 'loading', user: null })
+      const user = await rebootstrapSession()
+      if (mounted) setSession(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
+    })
     bootstrapSession().then((user) => {
       if (mounted) setSession(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
     })
     return () => {
       mounted = false
       setSessionExpiredHandler(null)
+      removeAuthChangeHandler()
     }
   }, [])
 
