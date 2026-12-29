@@ -9,6 +9,7 @@ import ComplaintDetails from './pages/ComplaintDetails.jsx'
 import Transparency from './pages/Transparency.jsx'
 import Profile from './pages/Profile.jsx'
 import Officer from './pages/Officer.jsx'
+import Assignments from './pages/Assignments.jsx'
 
 export function navigate(to) {
   if (location.hash === '#/' + to) {
@@ -185,10 +186,6 @@ function AccessNotice({ role, required }) {
   return <section className="mx-auto max-w-xl px-5 py-20 text-center"><div className="rounded-[28px] border border-line bg-surface p-8 shadow-card"><h1 className="font-serif text-3xl font-semibold">Workspace unavailable</h1><p className="mt-3 text-sm leading-relaxed text-muted">This route is for {required}. You are signed in as {role}.</p><a href="#/" className="mt-6 inline-flex rounded-full bg-brand px-5 py-3 text-sm font-semibold text-brandink">Return home</a></div></section>
 }
 
-function AssignmentNotice() {
-  return <section className="mx-auto max-w-xl px-5 py-20 text-center"><div className="rounded-[28px] border border-line bg-surface p-8 shadow-card"><h1 className="font-serif text-3xl font-semibold">Assignment workspace</h1><p className="mt-3 text-sm leading-relaxed text-muted">You are signed in with the ASSIGNER role. Assignment workflow integration is scheduled for a later milestone.</p><a href="#/transparency" className="mt-6 inline-flex rounded-full bg-brand px-5 py-3 text-sm font-semibold text-brandink">View transparency</a></div></section>
-}
-
 export default function App() {
   const route = useRoute()
   const { state, session, signOut } = useApp()
@@ -225,7 +222,7 @@ export default function App() {
   else if (seg[0] === 'complaint') page = <ComplaintDetails id={decodeURIComponent(seg[1] || '')} />
   else if (route === 'transparency') page = <Transparency />
   else if (route === 'profile') page = <Profile onLogin={() => openLogin('profile')} />
-  else if (route === 'assignments') page = session.user?.role === 'ASSIGNER' ? <AssignmentNotice /> : <AccessNotice role={session.user?.role || 'Guest'} required="ASSIGNER" />
+  else if (route === 'assignments') page = session.user?.role === 'ASSIGNER' ? <Assignments /> : <AccessNotice role={session.user?.role || 'Guest'} required="ASSIGNER" />
   else if (seg[0] === 'officer') page = session.user?.role === 'OFFICER' ? <Officer id={seg[1] ? decodeURIComponent(seg[1]) : ''} /> : <AccessNotice role={session.user?.role || 'Guest'} required="OFFICER" />
   else page = <Home onLogin={() => openLogin('profile')} />
 
