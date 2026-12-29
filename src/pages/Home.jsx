@@ -182,8 +182,24 @@ export default function Home({ onLogin }) {
   const { state, dispatch, session, apiRequest } = useApp()
   const signedIn = session.user?.role === 'CITIZEN'
   const [recent, setRecent] = useState({ status: 'idle', items: [] })
+  const [unread, setUnread] = useState(0)
   const dark = state.theme === 'dark'
   const isDesktop = useMediaQuery('(min-width: 768px)')
+
+  useEffect(() => {
+    const role = session.user?.role
+    if (!role || !['CITIZEN', 'OFFICER', 'ASSIGNER'].includes(role)) {
+      setUnread(0)
+      return
+    }
+    let cancelled = false
+    apiRequest('/api/notifications?limit=1')
+      .then((envelope) => {
+        if (!cancelled) setUnread(Number(envelope?.data?.unread) || 0)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [session.user?.id, session.user?.role, apiRequest])
 
   useEffect(() => {
     if (!signedIn) {
@@ -232,7 +248,7 @@ export default function Home({ onLogin }) {
             </button>
             <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
               <Bell className="h-[22px] w-[22px]" />
-              {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
+              {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
             </a>
           </div>
         </div>
