@@ -1,4 +1,4 @@
-import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, Bell, ChevronRight } from 'lucide-react'
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, UserRound } from 'lucide-react'
 import { navigate } from '../App.jsx'
 import { SectionLabel, Logo } from '../components/ui.jsx'
 import { usePublicTransparency } from '../hooks/usePublicTransparency.js'
@@ -57,8 +57,8 @@ export default function Home({ onLogin }) {
 
         <div className="relative flex items-center justify-between px-5 pt-5">
           <Logo />
-          <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
-            <Bell className="h-[22px] w-[22px]" />
+          <a href="#/profile" aria-label="Open profile" className="relative rounded-full p-2 text-ink">
+            <UserRound className="h-[22px] w-[22px]" />
           </a>
         </div>
 

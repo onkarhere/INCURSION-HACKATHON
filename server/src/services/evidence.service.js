@@ -78,7 +78,6 @@ export async function getEvidence(evidenceId,user,db=pool,storageDirectory) {
   const allowed=(role==='CITIZEN'&&row.citizen_id===user.id)
     ||(role==='OFFICER'&&row.current_officer_id===user.id)
     ||(role==='ASSIGNER'&&row.status!=='VERIFIED_RESOLVED')
-    ||role==='OVERSIGHT'
   if(!allowed) return null
   return {metadata:{id:row.id,grievanceId:row.grievance_id,filename:row.original_filename,mediaType:row.media_type,sizeBytes:Number(row.size_bytes)},
     buffer:await readEvidenceFile(storageDirectory,row.storage_key)}

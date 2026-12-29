@@ -176,8 +176,8 @@ try {
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER2})).response.status===200,'current officer can retrieve associated evidence')
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OFFICER})).response.status===404,'former officer cannot retrieve evidence after transfer')
   assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.ASSIGNER})).response.status===200,'assigner can retrieve evidence for an open case')
-  const oversightEvidence=await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OVERSIGHT})
-  assert(oversightEvidence.response.status===200,`oversight can retrieve authorised evidence (${oversightEvidence.response.status})`)
+  assert((await rawRequest(base,`/api/evidence/${officerEvidenceId}`,{token:sessions.OVERSIGHT})).response.status===404,'oversight cannot retrieve private grievance evidence')
+  assert((await request(base,`/api/grievances/${record.id}`,{token:sessions.OVERSIGHT})).response.status===404,'oversight cannot access private grievance details through the generic case route')
   const invalidAction=await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.OFFICER2,body:{actionType:'',note:'x',expectedVersion:4}})
   assert(invalidAction.response.status===400,'invalid action payload is rejected')
   const invalidEvidence=await request(base,`/api/officer/grievances/${record.id}/actions`,{method:'POST',token:sessions.OFFICER2,

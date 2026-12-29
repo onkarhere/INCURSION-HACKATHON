@@ -47,7 +47,7 @@ export function createGrievanceRouter(db = pool) {
     }
     return sendAuthSuccess(res,await listMine(req.auth.user.id,{limit,offset,status},db))
   }))
-  router.get('/:grievanceId', requireGrievanceAccess(db,{param:'grievanceId',allowAssigner:true,allowOversight:true}), asyncRoute(async (req,res) => {
+  router.get('/:grievanceId', requireGrievanceAccess(db,{param:'grievanceId',allowAssigner:true}), asyncRoute(async (req,res) => {
     const data = await grievanceDetails(req.params.grievanceId,db)
     if (!data) return error(res,req,404,'NOT_FOUND','The requested grievance was not found.')
     if (req.auth.user.role === 'CITIZEN') {
