@@ -45,7 +45,7 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking and live grievance filing. Other live API pages and the live Profile notifications UI are kept in branch history and will be reconnected in Phase 3.
+Frontend: restored from `main` to match the earlier preview site. Phase 3 has connected one-click demo sign-in, live public tracking, live grievance filing, and live Profile complaints and notifications. Officer and assigner workspaces, complaint details and transparency are still local demo data for now.
 
 Demo accounts: `server/src/auth/demoAccounts.js` is the shared list (two citizens, PMC officer, MSEDCL officer, assigner, oversight). `auth:provision-demos` creates or updates them with friendly display names. `GET /api/auth/demo-accounts` lists them and `POST /api/auth/demo-login` signs in with `{ account: key }`. Both routes return 404 in production.
 
