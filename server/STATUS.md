@@ -40,9 +40,9 @@ Migrations are forward-only. There is no reset command.
 
 Departments: PMC, WSB, MSEDCL, SWD, TP, GA.
 
-SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), garbage (48h, SWD), traffic (120h, TP), other (168h, GA).
+SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), garbage (48h, SWD), traffic (120h, TP), posters (72h, PMC), other (168h, GA, named "Uncategorised default").
 
-Missing compared with frontend `main`: no `posters` category or route, and `other` is still named "Other".
+Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
 Not implemented: notifications, escalations, timed deadline job.
 
@@ -54,7 +54,7 @@ Not implemented: notifications, escalations, timed deadline job.
 | `node --test src/api/publicTracking.test.js src/api/sessionCoordination.test.js` | Pass, 12 tests |
 | `npm --prefix server run db:test` | Pass, 14 assertions (Supabase, isolated schema) |
 | `npm --prefix server run auth:test` | Pass, 40 assertions (Supabase, isolated schema) |
-| `npm --prefix server run api:test` | Pass, 138 assertions (Supabase, isolated schema) |
+| `npm --prefix server run api:test` | Pass, 141 assertions (Supabase, isolated schema) |
 
 ## Database setup
 
@@ -64,5 +64,4 @@ Not implemented: notifications, escalations, timed deadline job.
 
 ## Still to do for later phases
 
-- Add the `posters` category route and rename `other` to "Uncategorised".
 - Add notifications, escalations, and the timed deadline job.

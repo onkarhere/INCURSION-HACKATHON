@@ -46,7 +46,7 @@ function reducer(state, action) {
   switch (action.type) {
     case 'FILE': {
       const { categoryId, description, evidence, title } = action.payload
-      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[5]
+      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[CATEGORIES.length - 1]
       const dept = cat.dept
       const officer = OFFICERS[dept]
       const now = new Date().toISOString()

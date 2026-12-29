@@ -52,13 +52,13 @@ try {
   db = new Pool({...env.database,options:`-c search_path=${schema},public`})
   storageDirectory=await mkdtemp(join(tmpdir(),'loop-evidence-test-'))
   const citizen=randomUUID(), otherCitizen=randomUUID(), assigner=randomUUID(), officer=randomUUID(), otherOfficer=randomUUID(), oversight=randomUUID()
-  const dept=randomUUID(), otherDept=randomUUID(), roads=randomUUID(), water=randomUUID()
+  const dept=randomUUID(), otherDept=randomUUID(), pmcDept=randomUUID(), roads=randomUUID(), water=randomUUID(), postersRule=randomUUID()
   for (const [id,role,email] of [[citizen,'CITIZEN','citizen'],[otherCitizen,'CITIZEN','other'],[assigner,'ASSIGNER','assigner'],[officer,'OFFICER','officer'],[otherOfficer,'OFFICER','other-officer'],[oversight,'OVERSIGHT','oversight']])
     await db.query('INSERT INTO users(id,email,password_hash,role) VALUES($1,$2,$3,$4)',[id,`${email}-${id}@test.local`,'fixture-hash',role])
   await db.query('INSERT INTO citizens(user_id,full_name) VALUES($1,$2),($3,$4)',[citizen,'Synthetic Citizen',otherCitizen,'Other Citizen'])
-  await db.query('INSERT INTO departments(id,code,name) VALUES($1,$2,$3),($4,$5,$6)',[dept,'API1','Roads Dept',otherDept,'API2','Water Dept'])
+  await db.query('INSERT INTO departments(id,code,name) VALUES($1,$2,$3),($4,$5,$6),($7,$8,$9)',[dept,'API1','Roads Dept',otherDept,'API2','Water Dept',pmcDept,'PMC','Pune Municipal Corp.'])
   await db.query('INSERT INTO officers(user_id,department_id,display_name) VALUES($1,$2,$3),($4,$5,$6)',[officer,dept,'Officer One',otherOfficer,otherDept,'Officer Two'])
-  await db.query("INSERT INTO sla_rules(id,name,category,department_id,resolution_hours,followup_hours) VALUES($1,'API roads','roads',$2,48,48),($3,'API water','water',$4,72,48)",[roads,dept,water,otherDept])
+  await db.query("INSERT INTO sla_rules(id,name,category,department_id,resolution_hours,followup_hours) VALUES($1,'API roads','roads',$2,48,48),($3,'API water','water',$4,72,48),($5,'API posters','posters',$6,72,48)",[roads,dept,water,otherDept,postersRule,pmcDept])
   const sessions={}; for(const [id,role] of [[citizen,'CITIZEN'],[otherCitizen,'CITIZEN'],[assigner,'ASSIGNER'],[officer,'OFFICER'],[otherOfficer,'OFFICER'],[oversight,'OVERSIGHT']]) {
     const sid=randomUUID(); await db.query("INSERT INTO auth_sessions(id,user_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 day')",[sid,id,randomBytes(32).toString('hex')]); sessions[role+(id===otherCitizen||id===otherOfficer?'2':'')]=signAccessToken({userId:id,role,sessionId:sid})
   }
@@ -339,6 +339,12 @@ try {
   assert(currentMonth.grievancesFiled.count===expectedCurrentMonth.rows[0].filed
     && currentMonth.resolutionAttemptsSubmitted.count===expectedCurrentMonth.rows[0].attempts,'monthly trend counts use actual filing and attempt timestamps')
   assert(!privateKeys.test(JSON.stringify(fullData)),'populated transparency response still contains no private grievance fields')
+  const posterFiled=await request(base,'/api/grievances',{method:'POST',token:sessions.CITIZEN,body:{...payload,category:'posters',title:'Illegal posters on the public wall',description:'Many illegal posters cover the wall near the market entrance.',location:{address:'Market Road, near bus stand',city:'Pune'}}})
+  assert(posterFiled.response.status===201 && posterFiled.payload.data.category==='posters' && posterFiled.payload.data.department==='Pune Municipal Corp.','citizen files an Illegal Posters grievance routed to Pune Municipal Corp.')
+  const posterRecord=(await db.query('SELECT * FROM grievances WHERE tracking_id=$1',[posterFiled.payload.data.trackingId])).rows[0]
+  const posterRule=(await db.query('SELECT resolution_hours FROM sla_rules WHERE id=$1',[postersRule])).rows[0]
+  assert(posterRecord.sla_rule_id===postersRule && posterRecord.target_department_id===pmcDept && posterRule.resolution_hours===72,'Illegal Posters uses the PMC route with a three-day SLA')
+  assert((await request(base,'/api/public/grievances/'+posterFiled.payload.data.trackingId)).payload.data.department==='Pune Municipal Corp.','public tracking shows the Illegal Posters department')
   console.info(`[grievance:test] Passed ${checks} API assertions in an isolated schema.`)
 } catch(error) { console.error(`[grievance:test] Failed: ${error.message}`); process.exitCode=1 }
 finally { if(server) await new Promise(resolve=>server.close(resolve)); if(db) await db.end(); if(storageDirectory) await rm(storageDirectory,{recursive:true,force:true}); if(created){await adminClient.query(`DROP SCHEMA "${schema}" CASCADE`);console.info('[grievance:test] Isolated schema removed.')} adminClient.release(); await admin.end() }

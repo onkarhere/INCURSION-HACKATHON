@@ -15,7 +15,8 @@ const rules = [
   ['Electricity default', 'electricity', 48, 'MSEDCL'],
   ['Garbage default', 'garbage', 48, 'SWD'],
   ['Traffic default', 'traffic', 120, 'TP'],
-  ['Other default', 'other', 168, 'GA'],
+  ['Illegal Posters default', 'posters', 72, 'PMC'],
+  ['Uncategorised default', 'other', 168, 'GA'],
 ]
 
 const client = await pool.connect()
@@ -28,6 +29,9 @@ try {
     )
   }
   for (const [name, category, resolutionHours, departmentCode] of rules) {
+    if (category === 'other') {
+      await client.query("UPDATE sla_rules SET name = 'Uncategorised default' WHERE category = 'other' AND name = 'Other default'")
+    }
     const inserted = await client.query(
       `INSERT INTO sla_rules (name, category, department_id, resolution_hours, followup_hours)
        SELECT $1, $2, id, $3, 48 FROM departments WHERE code = $4 AND is_active
