@@ -1,27 +1,58 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useReducer } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
-import { apiRequest, bootstrapSession, clearClientSession, login as apiLogin, logout as apiLogout,
-  rebootstrapSession, setAuthChangeHandler, setSessionExpiredHandler } from './api/client.js'
+import { maskPhone, cleanLine } from './security.js'
 
-const THEME_KEY = 'the-loop-theme'
+const KEY = 'the-loop-v1'
 
-function initialState(theme = 'light') {
+const DEFAULT_USER = { signedIn: false, name: 'Onkar Mukewar', citizenId: 'C-78432', phone: '+91 98••• ••210', role: 'citizen' }
+
+function initialState() {
   return {
     grievances: buildSeed(),
+    user: DEFAULT_USER,
     notifications: BASE_NOTIFICATIONS,
     depts: BASE_DEPTS,
     trend: BASE_TREND,
-    theme,
+    theme: 'dark',
+    themeSet: false,
   }
 }
 
-function loadTheme() {
+// Only keep saved records that have the fields the UI needs.
+function cleanGrievances(list) {
+  if (!Array.isArray(list)) return []
+  return list.filter(
+    (g) => g && typeof g === 'object' && typeof g.id === 'string' && typeof g.title === 'string' && Array.isArray(g.events),
+  )
+}
+
+function load() {
   try {
-    // Remove the legacy snapshot, which included local grievance and demo-user data.
-    localStorage.removeItem('the-loop-v1')
-    return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return initialState()
+    const s = JSON.parse(raw)
+    if (!s || typeof s !== 'object') return initialState()
+    const grievances = cleanGrievances(s.grievances)
+    if (!grievances.length) return initialState()
+    const base = initialState()
+    const merged = { ...base, ...s, grievances }
+    if (!Array.isArray(merged.notifications)) merged.notifications = base.notifications
+    if (!Array.isArray(merged.depts) || !merged.depts.length) merged.depts = base.depts
+    if (!Array.isArray(merged.trend) || !merged.trend.length) merged.trend = base.trend
+
+    const savedUser = merged.user && typeof merged.user === 'object' ? merged.user : {}
+    merged.user = { ...DEFAULT_USER, ...savedUser }
+    merged.user.name = cleanLine(merged.user.name).slice(0, 60) || DEFAULT_USER.name
+    merged.user.phone = cleanLine(merged.user.phone).slice(0, 24) || DEFAULT_USER.phone
+    merged.user.signedIn = merged.user.signedIn === true
+    if (!['citizen', 'officer'].includes(merged.user.role)) merged.user.role = 'citizen'
+
+    // Dark mode is the default until the user picks a mode themselves.
+    merged.themeSet = s.themeSet === true
+    merged.theme = merged.themeSet && s.theme === 'light' ? 'light' : 'dark'
+    return merged
   } catch {
-    return 'light'
+    return initialState()
   }
 }
 
@@ -46,7 +77,9 @@ function reducer(state, action) {
   switch (action.type) {
     case 'FILE': {
       const { categoryId, description, evidence, title } = action.payload
-      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES[CATEGORIES.length - 1]
+      // Only the citizen role can file a grievance.
+      if (state.user.role === 'officer') return state
+      const cat = CATEGORIES.find((c) => c.id === categoryId) || CATEGORIES.find((c) => c.id === 'other') || CATEGORIES[CATEGORIES.length - 1]
       const dept = cat.dept
       const officer = OFFICERS[dept]
       const now = new Date().toISOString()
@@ -122,6 +155,7 @@ function reducer(state, action) {
       }
     }
     case 'OFFICER_ASSIGN': {
+      if (state.user.role !== 'officer') return state
       const { id, officer } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'filed') return state
@@ -136,6 +170,7 @@ function reducer(state, action) {
       return { ...state, grievances: state.grievances.map((x) => (x.id === id ? updated : x)) }
     }
     case 'OFFICER_ACT': {
+      if (state.user.role !== 'officer') return state
       const { id, note, evidenceName } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || !['assigned', 'in_progress', 'disputed'].includes(g.status)) return state
@@ -154,6 +189,7 @@ function reducer(state, action) {
       return { ...state, grievances: state.grievances.map((x) => (x.id === id ? updated : x)) }
     }
     case 'OFFICER_RESOLVE': {
+      if (state.user.role !== 'officer') return state
       const { id, remark, evidenceName } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || !['assigned', 'in_progress', 'disputed'].includes(g.status)) return state
@@ -180,6 +216,8 @@ function reducer(state, action) {
       }
     }
     case 'VERIFY': {
+      // Only the citizen role can confirm a closure.
+      if (state.user.role === 'officer') return state
       const { id, note, rating } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'resolved') return state
@@ -199,6 +237,7 @@ function reducer(state, action) {
       }
     }
     case 'DISPUTE': {
+      if (state.user.role === 'officer') return state
       const { id, reason } = action.payload
       const g = state.grievances.find((x) => x.id === id)
       if (!g || g.status !== 'resolved') return state
@@ -222,10 +261,21 @@ function reducer(state, action) {
     }
     case 'READ_NOTIFICATIONS':
       return { ...state, notifications: state.notifications.map((n) => ({ ...n, read: true })) }
+    case 'SIGN_IN': {
+      // Keep only what the UI needs. The phone number is stored masked.
+      const name = cleanLine(action.payload?.name).slice(0, 60) || state.user.name
+      const phone = maskPhone(action.payload?.phone) || state.user.phone
+      const role = action.payload?.role === 'officer' ? 'officer' : 'citizen'
+      return { ...state, user: { ...state.user, signedIn: true, name, phone, role } }
+    }
+    case 'SIGN_OUT':
+      return { ...state, user: { ...state.user, signedIn: false, role: 'citizen' } }
+    case 'SET_ROLE':
+      return { ...state, user: { ...state.user, role: action.role === 'officer' ? 'officer' : 'citizen' } }
     case 'THEME':
-      return { ...state, theme: action.theme }
+      return { ...state, theme: action.theme === 'light' ? 'light' : 'dark', themeSet: true }
     case 'RESET':
-      return initialState(state.theme)
+      return initialState()
     default:
       return state
   }
@@ -234,142 +284,23 @@ function reducer(state, action) {
 const Ctx = createContext(null)
 
 export function AppProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, undefined, () => initialState(loadTheme()))
-  const [session, setSession] = useState({ status: 'loading', user: null })
-  const [citizenGrievances, setCitizenGrievances] = useState({ userId: null, items: [], total: 0, status: 'idle', error: null })
-  const currentUserId = useRef(null)
-  const citizenListRevision = useRef(0)
-  currentUserId.current = session.user?.id || null
+  const [state, dispatch] = useReducer(reducer, undefined, load)
 
   useEffect(() => {
     try {
-      localStorage.setItem(THEME_KEY, state.theme)
+      localStorage.setItem(KEY, JSON.stringify(state))
     } catch {
-      /* Theme preference is optional when storage is blocked. */
+      /* storage full or blocked: prototype still works in memory */
     }
+  }, [state])
+
+  useEffect(() => {
+    const dark = state.theme === 'dark'
+    document.documentElement.classList.toggle('dark', dark)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1b1411' : '#fbf4ec')
   }, [state.theme])
 
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', state.theme === 'dark')
-  }, [state.theme])
-
-  useEffect(() => {
-    let mounted = true
-    const expire = () => {
-      if (!mounted) return
-      clearClientSession()
-      dispatch({ type: 'RESET' })
-      citizenListRevision.current += 1
-      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
-      setSession({ status: 'unauthenticated', user: null })
-    }
-    setSessionExpiredHandler(expire)
-    const removeAuthChangeHandler = setAuthChangeHandler(async (type) => {
-      if (!mounted) return
-      if (type !== 'session-changed') {
-        expire()
-        return
-      }
-      clearClientSession()
-      dispatch({ type: 'RESET' })
-      citizenListRevision.current += 1
-      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
-      setSession({ status: 'loading', user: null })
-      const user = await rebootstrapSession()
-      if (mounted) setSession(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
-    })
-    bootstrapSession().then((user) => {
-      if (mounted) setSession(user ? { status: 'authenticated', user } : { status: 'unauthenticated', user: null })
-    })
-    return () => {
-      mounted = false
-      setSessionExpiredHandler(null)
-      removeAuthChangeHandler()
-    }
-  }, [])
-
-  const refreshCitizenGrievances = useCallback(async () => {
-    const userId = session.user?.id
-    if (!userId || session.user?.role !== 'CITIZEN') return null
-    const revision = ++citizenListRevision.current
-    setCitizenGrievances((current) => ({ ...current, userId, status: 'loading', error: null }))
-    try {
-      const items = []
-      let offset = 0
-      let total = 0
-      do {
-        const response = await apiRequest(`/api/grievances/mine?limit=100&offset=${offset}`)
-        if (currentUserId.current !== userId || citizenListRevision.current !== revision) return null
-        const page = response?.data
-        if (!Array.isArray(page?.items)) throw new Error('The grievance list response was invalid.')
-        items.push(...page.items)
-        total = Number(page.total) || 0
-        if (!page.items.length) break
-        offset += page.items.length
-      } while (offset < total && offset <= 10000)
-      if (currentUserId.current !== userId || citizenListRevision.current !== revision) return null
-      const result = { userId, items, total, status: 'ready', error: null }
-      setCitizenGrievances(result)
-      return result
-    } catch (error) {
-      if (currentUserId.current === userId && citizenListRevision.current === revision) setCitizenGrievances((current) => ({
-        ...current, userId, status: 'error', error: error.message || 'Could not load your grievances.',
-      }))
-      return null
-    }
-  }, [session.user?.id, session.user?.role])
-
-  const rememberCitizenGrievance = useCallback((grievance) => {
-    const userId = session.user?.id
-    if (!userId || session.user?.role !== 'CITIZEN' || !grievance?.id) return
-    citizenListRevision.current += 1
-    const item = {
-      id: grievance.id,
-      trackingId: grievance.trackingId,
-      status: grievance.status,
-      category: grievance.category,
-      title: grievance.title,
-      department: grievance.department,
-      createdAt: grievance.createdAt,
-      updatedAt: grievance.createdAt,
-      version: grievance.version,
-    }
-    setCitizenGrievances((current) => {
-      const exists = current.userId === userId && current.items.some((row) => row.id === item.id)
-      return {
-        userId,
-        items: [item, ...(current.userId === userId ? current.items.filter((row) => row.id !== item.id) : [])],
-        total: current.userId === userId ? current.total + (exists ? 0 : 1) : 1,
-        status: 'ready',
-        error: null,
-      }
-    })
-  }, [session.user?.id, session.user?.role])
-
-  useEffect(() => {
-    if (session.status !== 'authenticated' || session.user?.role !== 'CITIZEN') {
-      setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
-      return
-    }
-    setCitizenGrievances({ userId: session.user.id, items: [], total: 0, status: 'loading', error: null })
-    void refreshCitizenGrievances()
-  }, [session.status, session.user?.id, session.user?.role, refreshCitizenGrievances])
-
-  const signIn = async (email, password) => {
-    const data = await apiLogin(email, password)
-    setSession({ status: 'authenticated', user: data.user })
-    return data.user
-  }
-  const signOut = async () => {
-    dispatch({ type: 'RESET' })
-    setSession({ status: 'unauthenticated', user: null })
-    setCitizenGrievances({ userId: null, items: [], total: 0, status: 'idle', error: null })
-    citizenListRevision.current += 1
-    try { await apiLogout() } catch { /* Local sign-out still completes when the API is unavailable. */ }
-  }
-  const api = useMemo(() => ({ state, dispatch, session, signIn, signOut, apiRequest,
-    citizenGrievances, refreshCitizenGrievances, rememberCitizenGrievance }),
-  [state, session, citizenGrievances, refreshCitizenGrievances, rememberCitizenGrievance])
+  const api = useMemo(() => ({ state, dispatch }), [state])
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>
 }
 
@@ -426,7 +357,7 @@ export function slaInfo(g) {
 export function derive(state) {
   const gs = state.grievances
   const verified = gs.filter((g) => g.status === 'verified').length
-  const active = gs.filter((g) => !['verified'].includes(g.status)).length
+  const active = gs.filter((g) => g.status !== 'verified').length
   const awaiting = gs.filter((g) => g.status === 'resolved')
   const recent = [...gs].sort((a, b) => new Date(b.lastUpdateAt) - new Date(a.lastUpdateAt)).slice(0, 3)
   const unread = state.notifications.filter((n) => !n.read).length

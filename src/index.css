@@ -50,6 +50,11 @@ html {
   scroll-behavior: smooth;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-rise, .animate-pop { animation: none; }
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -84,4 +89,45 @@ h1, h2, h3, .font-display {
 }
 .animate-pop { animation: pop 0.35s ease-out both; }
 
+/* Rubber-stamp ink: faint paper grain inside the frame, colour comes from inline style */
+.stamp {
+  position: relative;
+  opacity: 0.95;
+  text-shadow: 0 0 0.6px currentColor;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+.stamp::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: radial-gradient(currentColor 0.5px, transparent 0.8px);
+  background-size: 5px 5px;
+  opacity: 0.1;
+  pointer-events: none;
+}
+.stamp > * { position: relative; }
+
 input, textarea, select, button { font-family: inherit; }
+
+/* Complaint Details keeps its own original warm palette in dark mode. */
+.dark .complaint-details {
+  --bg: #14100e;
+  --bg2: #2a1d14;
+  --surface: #1e1815;
+  --surface2: #2a211b;
+  --line: #33281f;
+  --ink: #f7ece1;
+  --muted: #a8968a;
+  --brand: #e8a552;
+  --brandink: #1c120a;
+  --clay: #e8a552;
+  --sage: #58b07f;
+  --sage-soft: #1b2e23;
+  --amber: #e8a552;
+  --amber-soft: #2a1e12;
+  --blue: #8fb0e8;
+  --blue-soft: #1f2a44;
+  --danger: #e0675a;
+  --danger-soft: #3a1f1c;
+}

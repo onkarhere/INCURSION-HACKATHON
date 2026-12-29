@@ -45,9 +45,11 @@ SLA categories: roads (168h, PMC), water (72h, WSB), electricity (48h, MSEDCL), 
 
 Migration `006_illegal_posters_category.sql` adds the `posters` route and renames the `other` rule.
 
-Not implemented: escalations, timed deadline job.
+Frontend: restored from `main` to match the earlier preview site. Live API pages and the live Profile notifications UI are kept in branch history and will be reconnected in Phase 3.
 
-Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`. Profile shows live notifications.
+Notifications: implemented. Events create rows for the officer on assignment, transfer, and citizen response, and for the citizen on officer action and resolution attempt. Routes: `GET /api/notifications`, `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`.
+
+Escalations: implemented. `runOverdueCheck` creates department SLA and dispute follow-up escalations by level, avoids duplicates, and closes escalations when the deadline condition ends. Assigner routes: `GET /api/assignments/escalations`, `POST /api/assignments/escalations/check`. The server runs a timer controlled by `ESCALATION_CHECK_INTERVAL_MS` (default 300000, set 0 to disable). Verification reminders are not implemented.
 
 ## Baseline checks
 
@@ -57,7 +59,7 @@ Notifications: implemented. Events create rows for the officer on assignment, tr
 | `node --test src/api/publicTracking.test.js src/api/sessionCoordination.test.js` | Pass, 12 tests |
 | `npm --prefix server run db:test` | Pass, 14 assertions (Supabase, isolated schema) |
 | `npm --prefix server run auth:test` | Pass, 40 assertions (Supabase, isolated schema) |
-| `npm --prefix server run api:test` | Pass, 154 assertions (Supabase, isolated schema) |
+| `npm --prefix server run api:test` | Pass, 168 assertions (Supabase, isolated schema) |
 
 ## Database setup
 
@@ -67,4 +69,4 @@ Notifications: implemented. Events create rows for the officer on assignment, tr
 
 ## Still to do for later phases
 
-- Add escalations and the timed deadline job.
+- Reconnect the restored preview-site frontend to the live API in Phase 3.

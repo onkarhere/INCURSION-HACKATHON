@@ -1,19 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ChevronRight, ClipboardList, Bell, Settings, Info, HelpCircle, ArrowRight, Moon, Sun, RotateCcw, LogOut, Check, Briefcase } from 'lucide-react'
-import { useApp, timeAgo } from '../store.jsx'
-import { navigate } from '../App.jsx'
+import { useApp, derive, timeAgo } from '../store.jsx'
+import { navigate } from '../router.js'
 import { StatusBadge } from '../components/ui.jsx'
-import { CATEGORIES } from '../data.js'
-import { apiRequest } from '../api/client.js'
-
-const UI_STATUS = {
-  FILED: 'filed',
-  ASSIGNED: 'assigned',
-  IN_PROGRESS: 'in_progress',
-  AWAITING_CITIZEN_VERIFICATION: 'resolved',
-  DISPUTED: 'disputed',
-  VERIFIED_RESOLVED: 'verified',
-}
 
 function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
   const inner = (
@@ -37,65 +26,17 @@ function Row({ icon: Icon, label, badge, open, onClick, children, href }) {
 }
 
 export default function Profile({ onLogin }) {
-  const { state, dispatch, session, signOut, citizenGrievances, refreshCitizenGrievances } = useApp()
+  const { state, dispatch } = useApp()
+  const d = derive(state)
   const [open, setOpen] = useState('')
   const dark = state.theme === 'dark'
   const toggle = (key) => {
     const next = open === key ? '' : key
     setOpen(next)
+    if (next === 'notifications' && d.unread > 0) dispatch({ type: 'READ_NOTIFICATIONS' })
   }
-  const [notifications, setNotifications] = useState({ status: 'idle', items: [], unread: 0, error: '' })
-  const user = session.user
-
-  const loadNotifications = async () => {
-    setNotifications((current) => ({ ...current, status: 'loading', error: '' }))
-    try {
-      const envelope = await apiRequest('/api/notifications?limit=25')
-      const data = envelope?.data || {}
-      setNotifications({ status: 'ready', items: Array.isArray(data.items) ? data.items : [], unread: Number(data.unread) || 0, error: '' })
-    } catch (error) {
-      setNotifications((current) => ({ ...current, status: 'error', error: error?.message || 'Notifications could not be loaded.' }))
-    }
-  }
-
-  useEffect(() => {
-    if (!user?.id) {
-      setNotifications({ status: 'idle', items: [], unread: 0, error: '' })
-      return
-    }
-    void loadNotifications()
-  }, [user?.id])
-
-  const markRead = async (id) => {
-    if (notifications.items.find((item) => item.id === id)?.read) return
-    try {
-      const envelope = await apiRequest(`/api/notifications/${id}/read`, { method: 'POST' })
-      const updated = envelope?.data
-      setNotifications((current) => ({
-        ...current,
-        error: '',
-        unread: Math.max(0, current.unread - 1),
-        items: current.items.map((item) => (item.id === id && updated ? { ...item, ...updated } : item)),
-      }))
-    } catch (error) {
-      setNotifications((current) => ({ ...current, error: error?.message || 'The notification could not be marked as read.' }))
-    }
-  }
-
-  const markAllRead = async () => {
-    try {
-      await apiRequest('/api/notifications/read-all', { method: 'POST' })
-      setNotifications((current) => ({ ...current, error: '', unread: 0, items: current.items.map((item) => ({ ...item, read: true })) }))
-    } catch (error) {
-      setNotifications((current) => ({ ...current, error: error?.message || 'Notifications could not be updated.' }))
-    }
-  }
-
-  const ownsList = user?.role === 'CITIZEN' && citizenGrievances.userId === user.id
-  const complaints = ownsList ? citizenGrievances.items : []
-  const total = ownsList ? citizenGrievances.total : 0
-  const verified = complaints.filter((g) => g.status === 'VERIFIED_RESOLVED').length
-  const active = Math.max(0, total - verified)
+  const complaints = [...state.grievances].sort((a, b) => new Date(b.filedAt) - new Date(a.filedAt))
+  const user = state.user
 
   return (
     <div className="mx-auto w-full max-w-[1180px] px-5 pb-10 pt-5 md:px-6 md:pt-8 lg:px-8 lg:pt-10">
@@ -104,7 +45,7 @@ export default function Profile({ onLogin }) {
         <aside className="min-w-0 overflow-hidden rounded-[28px] border border-line bg-surface shadow-card md:sticky md:top-[86px]">
           <div className="relative h-[180px] md:h-[200px]">
             <div className="absolute inset-0 bg-gradient-to-br from-[#f7e9dc] via-[#f1dcc9] to-[#e7c3a0]" />
-            <img src="/img/profile-building.jpg" alt="" className="absolute right-0 top-0 h-full w-[46%] object-cover [mask-image:linear-gradient(to_left,black_50%,transparent_100%)]" />
+            <img src="/img/profile-building.jpg" alt="" loading="lazy" decoding="async" className="absolute right-0 top-0 h-full w-[46%] object-cover [mask-image:linear-gradient(to_left,black_50%,transparent_100%)]" />
             <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-surface/90 to-transparent" />
             <div className="absolute left-5 top-6">
               <span className="grid h-[78px] w-[78px] place-items-center rounded-full border-4 border-surface bg-[#e9d6c6] text-[#3a2114] shadow-card">
@@ -117,9 +58,13 @@ export default function Profile({ onLogin }) {
           </div>
 
           <div className="p-5 md:p-5 lg:p-6">
-            <h1 className="font-serif text-[27px] font-semibold leading-tight text-ink lg:text-[30px]">{user?.displayName || 'Guest profile'}</h1>
-            {user && <p className="mt-0.5 text-[14px] text-muted">{user.email} · {user.role}</p>}
-            {!user && (
+            <h1 className="font-serif text-[27px] font-semibold leading-tight text-ink lg:text-[30px]">{user.name}</h1>
+            <p className="mt-0.5 text-[14px] text-muted">Citizen ID: {user.citizenId}</p>
+            {user.phone && <p className="mt-0.5 text-[13px] text-muted">Mobile: {user.phone}</p>}
+            <p className="mt-1.5 inline-flex items-center rounded-full bg-surface2 px-2.5 py-1 text-[11px] font-semibold text-muted">
+              {user.role === 'officer' ? 'Officer role (demo)' : 'Citizen role'}
+            </p>
+            {!user.signedIn && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-bg px-4 py-3">
                 <p className="text-[13px] text-muted">Demo citizen profile.</p>
                 <button onClick={onLogin} className="min-h-[40px] rounded-full bg-brand px-5 text-[13px] font-semibold text-brandink hover:opacity-90">Sign in</button>
@@ -133,15 +78,15 @@ export default function Profile({ onLogin }) {
               </div>
               <div className="mt-4 grid grid-cols-3">
                 <div className="text-center">
-                  <p className="font-serif text-[26px] font-bold leading-none text-ink">{total}</p>
+                  <p className="font-serif text-[26px] font-bold leading-none text-ink">{d.total}</p>
                   <p className="mt-1.5 text-[12px] text-muted">Total</p>
                 </div>
                 <div className="border-x border-line text-center">
-                  <span className="mx-auto grid h-8 w-8 place-items-center rounded-full bg-sagesoft font-serif text-[17px] font-bold text-sage">{verified}</span>
+                  <span className="mx-auto grid h-8 w-8 place-items-center rounded-full bg-sagesoft font-serif text-[17px] font-bold text-sage">{d.verified}</span>
                   <p className="mt-1 text-[12px] text-muted">Verified</p>
                 </div>
                 <div className="text-center">
-                  <span className="text-[22px] font-bold leading-8 text-clay">{active}</span>
+                  <span className="text-[22px] font-bold leading-8 text-clay">{d.active}</span>
                   <p className="mt-1 text-[12px] text-muted">In Progress</p>
                 </div>
               </div>
@@ -154,70 +99,37 @@ export default function Profile({ onLogin }) {
           <div className="rounded-[28px] border border-line bg-surface px-5 shadow-card md:px-7">
             <Row icon={ClipboardList} label="My Complaints" open={open === 'complaints'} onClick={() => toggle('complaints')}>
               <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
-                {citizenGrievances.status === 'loading' && <p className="py-3 text-[13px] text-muted">Loading your grievances…</p>}
-                {citizenGrievances.status === 'error' && <div className="rounded-2xl border border-danger/30 bg-bg p-3"><p className="text-[13px] text-danger">{citizenGrievances.error}</p><button onClick={() => { void refreshCitizenGrievances() }} className="mt-2 text-xs font-semibold text-clay hover:underline">Try again</button></div>}
-                {citizenGrievances.status === 'ready' && complaints.length === 0 && <p className="py-3 text-[13px] text-muted">No grievances filed yet.</p>}
                 {complaints.map((g) => (
-                  <a key={g.id} href={'#/complaint/' + encodeURIComponent(g.id)} aria-label={`Open grievance ${g.trackingId}`} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 transition hover:border-clay/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clay">
+                  <a key={g.id} href={'#/complaint/' + g.id} className="flex items-center gap-3 rounded-2xl border border-line bg-bg p-3 hover:border-clay/50">
                     <div className="h-10 w-11 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34]">
-                      <img src={CATEGORIES.find((category) => category.id === g.category)?.image || '/img/thumb-road.jpg'} alt="" className="h-full w-full object-cover" />
+                      <img src={g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13.5px] font-semibold text-ink">{g.title}</p>
-                      <p className="text-[11.5px] text-muted">{g.trackingId} · {timeAgo(g.updatedAt || g.createdAt)}</p>
+                      <p className="text-[11.5px] text-muted">{g.id} · {timeAgo(g.lastUpdateAt)}</p>
                     </div>
-                    <StatusBadge status={UI_STATUS[g.status] || 'filed'} short className="h-6 shrink-0 px-2 text-[10.5px]" />
+                    <StatusBadge status={g.status} short className="h-6 shrink-0 px-2 text-[10.5px]" />
                   </a>
                 ))}
               </div>
             </Row>
 
-            {user?.role === 'OFFICER' && <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />}
-            {user?.role === 'ASSIGNER' && <Row icon={Briefcase} label="Assignment Workspace" href="#/assignments" />}
+            <Row icon={Briefcase} label="Officer Workspace" href="#/officer" />
 
-            <Row
-              icon={Bell}
-              label="Notifications"
-              badge={notifications.unread}
-              open={open === 'notifications'}
-              onClick={() => {
-                const next = open === 'notifications' ? '' : 'notifications'
-                setOpen(next)
-                if (next === 'notifications') void loadNotifications()
-              }}
-            >
-              {notifications.status === 'loading' && notifications.items.length === 0 && <p className="py-3 text-[13px] text-muted">Loading notifications…</p>}
-              {notifications.error && (
-                <div className="mb-2 rounded-2xl border border-danger/30 bg-bg p-3">
-                  <p className="text-[13px] text-danger">{notifications.error}</p>
-                  <button onClick={() => { void loadNotifications() }} className="mt-2 text-xs font-semibold text-clay hover:underline">Try again</button>
-                </div>
-              )}
-              {!notifications.error && notifications.status === 'ready' && notifications.items.length === 0 && <p className="py-3 text-[13px] text-muted">No notifications yet.</p>}
-              {notifications.items.length > 0 && (
-                <>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <p className="text-[12px] text-muted">{notifications.unread} unread</p>
-                    {notifications.unread > 0 && <button onClick={() => { void markAllRead() }} className="text-xs font-semibold text-clay hover:underline">Mark all as read</button>}
+            <Row icon={Bell} label="Notifications" badge={d.unread} open={open === 'notifications'} onClick={() => toggle('notifications')}>
+              <div className="space-y-2">
+                {state.notifications.length === 0 && <p className="text-[13px] text-muted">No notifications yet.</p>}
+                {state.notifications.map((n) => (
+                  <div key={n.id} className="flex items-start gap-3 rounded-2xl border border-line bg-bg p-3">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-clay" />
+                    <div>
+                      <p className="text-[13px] leading-relaxed text-ink">{n.text}</p>
+                      <p className="mt-0.5 text-[11px] text-muted">The Loop updates</p>
+                    </div>
                   </div>
-                  <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
-                    {notifications.items.map((item) => (
-                      <button
-                        key={item.id}
-                        onClick={() => { void markRead(item.id) }}
-                        className={'flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition ' + (item.read ? 'border-line bg-bg' : 'border-clay/40 bg-bg')}
-                      >
-                        <span className={'mt-1.5 h-2 w-2 shrink-0 rounded-full ' + (item.read ? 'bg-line' : 'bg-clay')} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[13.5px] font-semibold text-ink">{item.title || 'Update'}</span>
-                          <span className="block text-[12px] leading-relaxed text-muted">{item.body}</span>
-                          <span className="block pt-1 text-[11px] text-muted">{item.trackingId ? item.trackingId + ' · ' : ''}{timeAgo(item.createdAt)}</span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+                ))}
+                <p className="pt-1 text-[11.5px] text-muted">Unread badge clears when you open this list.</p>
+              </div>
             </Row>
 
             <Row icon={Settings} label="Settings" open={open === 'settings'} onClick={() => toggle('settings')}>
@@ -235,14 +147,13 @@ export default function Profile({ onLogin }) {
                   }}
                   className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-ink"
                 >
-                  <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset local demo examples</span>
+                  <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" /> Reset demo data</span>
                   <ChevronRight className="h-4 w-4 text-muted" />
                 </button>
-                <p className="px-1 text-[10.5px] leading-relaxed text-muted">This resets local prototype examples only. It does not change server grievances.</p>
-                {user && (
+                {user.signedIn && (
                   <button
                     onClick={() => {
-                      void signOut()
+                      dispatch({ type: 'SIGN_OUT' })
                       navigate('')
                     }}
                     className="flex min-h-[48px] w-full items-center gap-2 rounded-2xl border border-line bg-bg px-4 py-3 text-[13.5px] font-medium text-danger"
@@ -285,11 +196,11 @@ export default function Profile({ onLogin }) {
               </p>
             </div>
             <div className="rounded-[24px] border border-line bg-surface p-5 shadow-card">
-              <p className="text-[14px] font-bold text-ink">Server-recorded grievances</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{citizenGrievances.status === 'loading' ? 'Loading your grievance count…' : citizenGrievances.status === 'error' ? 'Your grievance count could not be loaded.' : `${total} grievance${total === 1 ? '' : 's'} in your authenticated complaint history.`}</p>
-              <button type="button" onClick={() => setOpen('complaints')} className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay hover:underline">
-                Open My Complaints <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <p className="text-[14px] font-bold text-ink">Latest update</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{state.notifications[0]?.text || 'No updates yet.'}</p>
+              <a href="#/track" className="mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay hover:underline">
+                Open Track <ArrowRight className="h-3.5 w-3.5" />
+              </a>
             </div>
           </div>
 

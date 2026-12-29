@@ -3,15 +3,17 @@ import {
   ArrowLeft, ArrowRight, Droplets, Zap, Trash2, Car, MoreHorizontal, CloudUpload, Camera, Check, X, FileText,
   ShieldCheck, Copy, CalendarClock, Building2, MapPin, LocateFixed, Loader2, RotateCcw,
 } from 'lucide-react'
-import { CATEGORIES } from '../data.js'
-import { useApp } from '../store.jsx'
-import { navigate } from '../App.jsx'
-import { Btn } from '../components/ui.jsx'
+import { CATEGORIES, OFFICERS } from '../data.js'
+import { useApp, fmtDate } from '../store.jsx'
+import { navigate } from '../router.js'
+import { Btn, FieldError } from '../components/ui.jsx'
+import {
+  ACCEPT_ATTR, FILE_HINT, LIMITS, useActionGuard, checkFiles, cleanInput, cleanLine,
+  validateDescription, validateTitle, validateAddress,
+} from '../security.js'
 
 const STEP_LABELS = ['Details', 'Location', 'Evidence', 'Review', 'Submit']
 const ICONS = { water: Droplets, electricity: Zap, garbage: Trash2, traffic: Car, other: MoreHorizontal }
-const EVIDENCE_TYPES = new Map([['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['png', 'image/png'], ['pdf', 'application/pdf']])
-const MAX_FILE_BYTES = 10 * 1024 * 1024
 
 const fileMeta = (f) => ({
   size: f.size > 1024 * 1024 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB',
@@ -24,6 +26,10 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
   const fallbackRef = useRef(null)
   const [err, setErr] = useState('')
   const [ready, setReady] = useState(false)
+
+  // Keep onClose fresh without restarting the camera when the parent renders.
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
 
   useEffect(() => {
     if (!open) return
@@ -72,7 +78,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
     }
     start()
 
-    const onKey = (e) => e.key === 'Escape' && onClose()
+    const onKey = (e) => e.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
     return () => {
       cancelled = true
@@ -81,7 +87,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
       streamRef.current?.getTracks().forEach((t) => t.stop())
       streamRef.current = null
     }
-  }, [open, onClose])
+  }, [open])
 
   if (!open) return null
 
@@ -92,14 +98,10 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
     const canvas = document.createElement('canvas')
     canvas.width = Math.round(v.videoWidth * scale)
     canvas.height = Math.round(v.videoHeight * scale)
-    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height)
-    const preview = canvas.toDataURL('image/jpeg', 0.72)
-    canvas.toBlob((blob) => {
-      if (!blob) return
-      const stamp = new Date()
-      const name = `camera-${String(stamp.getHours()).padStart(2, '0')}${String(stamp.getMinutes()).padStart(2, '0')}${String(stamp.getSeconds()).padStart(2, '0')}.jpg`
-      onCapture(new File([blob], name, { type: 'image/jpeg', lastModified: stamp.getTime() }), preview)
-    }, 'image/jpeg', 0.72)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height)
+    onCapture(canvas.toDataURL('image/jpeg', 0.72), { w: canvas.width, h: canvas.height })
   }
 
   return (
@@ -137,8 +139,9 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
           <input
             ref={fallbackRef}
             type="file"
-            accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+            accept="image/*"
             capture="environment"
+            aria-label="Open device camera"
             className="hidden"
             onChange={(e) => {
               onFallbackFiles(e.target.files)
@@ -169,7 +172,7 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
 }
 
 export default function FileGrievance() {
-  const { apiRequest, rememberCitizenGrievance, refreshCitizenGrievances } = useApp()
+  const { state, dispatch } = useApp()
   const [step, setStep] = useState(0)
   const [categoryId, setCategoryId] = useState('')
   const [description, setDescription] = useState('')
@@ -181,75 +184,154 @@ export default function FileGrievance() {
   const [geo, setGeo] = useState({ status: 'idle', message: '' })
   const [evidence, setEvidence] = useState([])
   const [cameraOpen, setCameraOpen] = useState(false)
-  const [createdGrievance, setCreatedGrievance] = useState(null)
-  const [evidenceUpload, setEvidenceUpload] = useState({ status: 'idle', items: [], error: '' })
+  const [submitted, setSubmitted] = useState(null)
   const [copied, setCopied] = useState(false)
-  const [pending, setPending] = useState('')
+  const copyTimer = useRef(null)
+  const [pending, run] = useActionGuard()
   const [error, setError] = useState('')
-  const [evidenceError, setEvidenceError] = useState('')
-  const [creationUncertain, setCreationUncertain] = useState(false)
+  const [fileError, setFileError] = useState('')
   const fileRef = useRef(null)
   const idRef = useRef(0)
-  const operationRef = useRef(false)
+  const formRef = useRef(null)
+  const [kbInset, setKbInset] = useState(0)
+
+  useEffect(() => () => clearTimeout(copyTimer.current), [])
+
+  // Keep the focused field above the on-screen keyboard on phones and tablets.
+  // iOS shrinks only the visual viewport, so we scroll the page ourselves.
+  useEffect(() => {
+    const form = formRef.current
+    const vv = window.visualViewport
+    if (!form) return
+    const compact = window.matchMedia('(max-width: 767px)')
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const timers = new Set()
+    let active = null
+    let raf = 0
+
+    const keyboardInset = () => {
+      if (!vv) return 0
+      return Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
+    }
+
+    const reveal = (smooth = true) => {
+      if (!active || !active.isConnected || !compact.matches) return
+      const r = active.getBoundingClientRect()
+      const bandTop = vv ? vv.offsetTop : 0
+      const bandBottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+      // Leave room for the sticky action bar while the keyboard is closed.
+      const clearance = keyboardInset() > 120 ? 16 : 96
+      const pad = 16
+      if (r.top >= bandTop + pad && r.bottom <= bandBottom - clearance) return
+      const target = bandTop + (bandBottom - bandTop - clearance) / 2
+      const delta = r.top + r.height / 2 - target
+      window.scrollBy({ top: delta, behavior: smooth && !reduce.matches ? 'smooth' : 'instant' })
+    }
+
+    const sync = () => {
+      const inset = compact.matches ? keyboardInset() : 0
+      setKbInset((prev) => (Math.abs(prev - inset) > 1 ? inset : prev))
+    }
+
+    const clearTimers = () => {
+      timers.forEach(clearTimeout)
+      timers.clear()
+    }
+
+    const isTextField = (el) =>
+      !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !['file', 'checkbox', 'radio', 'button', 'submit'].includes(el.type)))
+
+    const onFocusIn = (e) => {
+      if (!isTextField(e.target)) return
+      active = e.target
+      clearTimers()
+      // The keyboard animates in, so check again as it opens.
+      ;[50, 250, 450, 650].forEach((ms) => {
+        const id = setTimeout(() => {
+          timers.delete(id)
+          reveal()
+        }, ms)
+        timers.add(id)
+      })
+    }
+
+    const onFocusOut = () => {
+      active = null
+      clearTimers()
+    }
+
+    const onViewport = () => {
+      sync()
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => reveal(false))
+    }
+
+    form.addEventListener('focusin', onFocusIn)
+    form.addEventListener('focusout', onFocusOut)
+    vv?.addEventListener('resize', onViewport)
+    vv?.addEventListener('scroll', onViewport)
+    compact.addEventListener('change', sync)
+    window.addEventListener('orientationchange', onViewport)
+    return () => {
+      clearTimers()
+      cancelAnimationFrame(raf)
+      form.removeEventListener('focusin', onFocusIn)
+      form.removeEventListener('focusout', onFocusOut)
+      vv?.removeEventListener('resize', onViewport)
+      vv?.removeEventListener('scroll', onViewport)
+      compact.removeEventListener('change', sync)
+      window.removeEventListener('orientationchange', onViewport)
+    }
+  }, [])
 
   const cat = CATEGORIES.find((c) => c.id === categoryId)
   const hasPlace = address.trim().length >= 5 || !!coords
   const canNext =
-    step === 0 ? !!categoryId && description.trim().length >= 10 && description.trim().length <= 5000 : step === 1 ? hasPlace : true
+    step === 0 ? !!categoryId && description.trim().length >= 10 : step === 1 ? hasPlace : true
 
-  const addEvidence = (file, source = 'upload', preview = null) => {
-    const { size } = fileMeta(file)
-    const entry = {
-      id: 'ev-' + Date.now() + '-' + ++idRef.current,
-      file,
-      name: file.name || 'file',
-      size,
-      source,
-      preview: preview || null,
-    }
-    setEvidence((prev) => [...prev, entry])
-  }
-
+  // Check type, size and count before files are added to the list.
   const onFiles = (fileList, source = 'upload') => {
-    const files = Array.from(fileList || [])
-    if (!files.length) return
-    if (files.length + evidence.length > 4) {
-      setEvidenceError('A grievance can include up to four files. Remove a file before selecting more.')
+    const list = Array.from(fileList || [])
+    if (!list.length) return
+    const slots = Math.max(0, LIMITS.files - evidence.length)
+    if (slots === 0) {
+      setFileError('You can attach up to 4 files.')
       return
     }
-    const invalid = files.map((file) => {
-      const extension = file.name.split('.').pop()?.toLowerCase()
-      const expectedType = EVIDENCE_TYPES.get(extension)
-      if (!expectedType) return `${file.name}: only JPG, JPEG, PNG and PDF files are accepted.`
-      if (file.size > MAX_FILE_BYTES) return `${file.name}: each file must be 10 MB or smaller.`
-      if (file.size === 0) return `${file.name}: empty files cannot be uploaded.`
-      if (file.type !== expectedType) return `${file.name}: the file extension and type do not match.`
-      return null
-    }).filter(Boolean)
-    if (invalid.length) {
-      setEvidenceError(invalid.join(' '))
-      return
-    }
-    setEvidenceError('')
-    files.forEach((f) => {
-      const isImage = f.type === 'image/jpeg' || f.type === 'image/png'
-      addEvidence(f, source)
-      if (isImage && f.size < 2500000) {
-        const reader = new FileReader()
-        reader.onload = () => {
-          setEvidence((prev) => {
-            const target = prev.find((e) => e.file === f && !e.preview)
-            return target ? prev.map((e) => (e.id === target.id ? { ...e, preview: reader.result } : e)) : prev
-          })
-        }
-        reader.readAsDataURL(f)
+    const { accepted, errors } = checkFiles(list, slots)
+    setFileError(errors.slice(0, 2).join(' '))
+    const added = accepted.map((f) => {
+      const isImage = f.type.startsWith('image/')
+      return {
+        id: 'ev-' + Date.now() + '-' + ++idRef.current,
+        name: cleanLine(f.name).slice(0, 80) || 'file',
+        size: fileMeta(f).size,
+        source,
+        preview: null,
+        file: isImage && f.size < 2500000 ? f : null,
       }
+    })
+    // Keep the file only for the short preview read; it is not shown or saved.
+    setEvidence((prev) => [...prev, ...added].slice(0, LIMITS.files).map(({ file, ...entry }) => entry))
+    added.forEach(({ id, file }) => {
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => {
+        if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) return
+        setEvidence((prev) => prev.map((e) => (e.id === id ? { ...e, preview: reader.result } : e)))
+      }
+      reader.readAsDataURL(file)
     })
   }
 
-  const onCapture = (file, preview) => {
-    onFiles([file], 'camera')
-    setEvidence((prev) => prev.map((entry) => entry.file === file ? { ...entry, preview } : entry))
+  const onCapture = (dataUrl) => {
+    const stamp = new Date()
+    const name = 'camera-' + String(stamp.getHours()).padStart(2, '0') + String(stamp.getMinutes()).padStart(2, '0') + String(stamp.getSeconds()).padStart(2, '0') + '.jpg'
+    const approx = Math.max(120, Math.round(dataUrl.length * 0.75 / 1024))
+    setEvidence((prev) => [
+      ...prev.slice(0, 3),
+      { id: 'ev-' + Date.now(), name, size: approx >= 1024 ? (approx / 1024).toFixed(1) + ' MB' : approx + ' KB', source: 'camera', preview: dataUrl },
+    ])
     setCameraOpen(false)
   }
 
@@ -279,101 +361,66 @@ export default function FileGrievance() {
   }
 
   const locationPayload = () => ({
-    address: address.trim(),
-    landmark: landmark.trim(),
-    city: city.trim() || 'Pune',
+    address: cleanLine(address),
+    landmark: cleanLine(landmark),
+    city: cleanLine(city) || 'Pune',
     coords: coords ? { lat: coords.lat, lng: coords.lng } : null,
   })
 
-  const errorText = (err) => {
-    const message = err?.kind === 'network'
-      ? 'The server could not be reached. Check your connection and try again.'
-      : err?.code === 'VALIDATION_ERROR'
-        ? 'Some details do not meet the filing requirements. Check the category, title, description and location.'
-        : err?.code === 'RATE_LIMITED'
-          ? 'Too many requests. Wait a moment before trying again.'
-          : err?.message || 'The request could not be completed. Try again.'
-    return err?.requestId ? `${message} Request ID: ${err.requestId}` : message
-  }
-
-  const uploadEvidenceFiles = async (grievanceId, files) => {
-    if (!files.length) {
-      setEvidenceUpload({ status: 'complete', items: [], error: '' })
-      return true
-    }
-    const form = new FormData()
-    files.forEach((entry) => form.append('files', entry.file, entry.file.name))
-    setPending('uploading')
-    setEvidenceUpload({ status: 'uploading', items: [], error: '' })
-    try {
-      const response = await apiRequest(`/api/grievances/${grievanceId}/evidence`, { method: 'POST', body: form })
-      const items = response?.data?.items
-      if (!Array.isArray(items) || items.length !== files.length) throw new Error('The upload response did not include all evidence metadata.')
-      setEvidenceUpload({ status: 'complete', items, error: '' })
-      return true
-    } catch (err) {
-      const message = errorText(err)
-      setEvidenceUpload({ status: 'error', items: [], error: message })
-      return false
-    } finally {
-      setPending('')
-    }
-  }
-
-  const handleSubmit = async () => {
-    if (operationRef.current || createdGrievance || creationUncertain) return
-    if (!categoryId || description.trim().length < 10 || !hasPlace) {
-      setError('Complete the required category, description and location before submitting.')
-      return
-    }
-    operationRef.current = true
-    setPending('creating')
-    setError('')
-    let creationResponseReceived = false
-    try {
-      const loc = locationPayload()
-      const payload = {
-        category: categoryId,
-        title: title.trim() || `${cat.label} Issue`,
-        description: description.trim(),
-        location: {
-          ...(loc.address ? { address: loc.address } : {}),
-          ...(loc.landmark ? { landmark: loc.landmark } : {}),
-          ...(loc.city ? { city: loc.city } : {}),
-          ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+  // Validate once more before saving. One tap only: the guard ignores repeat clicks.
+  const handleSubmit = () =>
+    run(() => {
+      setError('')
+      if (state.grievances.length >= 120) {
+        setError('Prototype storage is full. Reset demo data from the footer to file more.')
+        return false
+      }
+      if (!categoryId) {
+        setError('Pick a category before you submit.')
+        setStep(0)
+        return false
+      }
+      const descErr = validateDescription(description)
+      if (descErr) {
+        setError(descErr)
+        setStep(0)
+        return false
+      }
+      const titleErr = validateTitle(title)
+      if (titleErr) {
+        setError(titleErr)
+        setStep(3)
+        return false
+      }
+      if (address.trim() && validateAddress(address)) {
+        setError(validateAddress(address))
+        setStep(1)
+        return false
+      }
+      if (!hasPlace) {
+        setError('Add an address or share your location to continue.')
+        setStep(1)
+        return false
+      }
+      let id
+      do {
+        id = 'GR-2026-' + Math.floor(10000 + Math.random() * 89999)
+      } while (state.grievances.some((g) => g.id === id))
+      dispatch({
+        type: 'FILE',
+        payload: {
+          id,
+          categoryId,
+          description: cleanInput(description).trim(),
+          title: cleanLine(title),
+          location: locationPayload(),
+          evidence: evidence.map(({ name, size, source }) => ({ name, size, source })),
         },
-      }
-      const response = await apiRequest('/api/grievances', { method: 'POST', body: payload })
-      creationResponseReceived = true
-      const created = response?.data
-      if (!created?.id || !created?.trackingId) throw new Error('The server response did not include the grievance ID and tracking ID.')
-      setCreatedGrievance(created)
+      })
+      setSubmitted(id)
       setStep(4)
-      rememberCitizenGrievance(created)
-      void refreshCitizenGrievances()
-      if (evidence.length) await uploadEvidenceFiles(created.id, evidence)
-      else setEvidenceUpload({ status: 'complete', items: [], error: '' })
-    } catch (err) {
-      setError(errorText(err))
-      if (creationResponseReceived || err?.kind === 'network' || err?.status >= 500 || !err?.status) {
-        setCreationUncertain(true)
-        setError(`${errorText(err)} The server may have received the filing. Check My Complaints before trying again to avoid a duplicate.`)
-      }
-    } finally {
-      operationRef.current = false
-      setPending('')
-    }
-  }
-
-  const retryEvidenceUpload = async () => {
-    if (operationRef.current || !createdGrievance || !evidence.length) return
-    operationRef.current = true
-    try {
-      await uploadEvidenceFiles(createdGrievance.id, evidence)
-    } finally {
-      operationRef.current = false
-    }
-  }
+      return true
+    })
 
   const back = () => {
     if (step === 0) {
@@ -387,7 +434,8 @@ export default function FileGrievance() {
     setStep((s) => s + 1)
   }
 
-  if (createdGrievance) {
+  if (submitted) {
+    const due = fmtDate(new Date(Date.now() + (cat?.slaDays || 7) * 86400000).toISOString())
     return (
       <div className="mx-auto mt-0 w-full max-w-[600px] px-5 pb-10 pt-10 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10">
         <div className="animate-pop flex flex-col items-center text-center">
@@ -395,23 +443,18 @@ export default function FileGrievance() {
             <Check className="h-10 w-10" strokeWidth={2.6} />
           </span>
           <h1 className="mt-5 font-serif text-3xl font-semibold text-ink">Grievance Submitted</h1>
-          <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">
-            {evidenceUpload.status === 'error'
-              ? 'Your grievance was submitted, but the evidence upload failed. Your selected files are still available to retry below.'
-              : evidenceUpload.status === 'uploading'
-                ? 'Your grievance was submitted. Evidence is uploading now.'
-                : 'Your grievance is recorded. Keep this server-generated tracking ID for your records.'}
-          </p>
+          <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">Your complaint is recorded. Keep this tracking ID to follow every step until you verify the resolution.</p>
 
           <div className="mt-6 w-full rounded-3xl border border-dashed border-clay/50 bg-bg p-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Tracking ID</p>
             <div className="mt-1 flex items-center justify-center gap-3">
-              <span className="font-serif text-[28px] font-bold tracking-wide text-ink">{createdGrievance.trackingId}</span>
+              <span className="font-serif text-[28px] font-bold tracking-wide text-ink">{submitted}</span>
               <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(createdGrievance.trackingId)
+                  navigator.clipboard?.writeText(submitted).catch(() => {})
                   setCopied(true)
-                  setTimeout(() => setCopied(false), 1600)
+                  clearTimeout(copyTimer.current)
+                  copyTimer.current = setTimeout(() => setCopied(false), 1600)
                 }}
                 aria-label="Copy tracking ID"
                 className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-ink"
@@ -426,8 +469,8 @@ export default function FileGrievance() {
             <div className="flex items-start gap-3">
               <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
               <div>
-                <p className="font-semibold text-ink">{cat.label} · {createdGrievance.department}</p>
-                <p className="text-xs text-muted">The grievance is filed and awaiting assignment. The SLA clock starts when an officer is first assigned.</p>
+                <p className="font-semibold text-ink">{cat.label} · {cat.dept}</p>
+                <p className="text-xs text-muted">Officer {OFFICERS[cat.dept]} will be assigned next. The SLA clock starts on assignment.</p>
               </div>
             </div>
             {hasPlace && (
@@ -444,8 +487,8 @@ export default function FileGrievance() {
             <div className="flex items-start gap-3">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
               <div>
-                <p className="font-semibold text-ink">SLA starts at assignment</p>
-                <p className="text-xs text-muted">The department response clock begins when the first officer is assigned.</p>
+                <p className="font-semibold text-ink">Target deadline: {due}</p>
+                <p className="text-xs text-muted">{cat.slaDays}-day SLA for {cat.label.toLowerCase()} complaints.</p>
               </div>
             </div>
             <div className="flex items-start gap-3">
@@ -457,28 +500,9 @@ export default function FileGrievance() {
             </div>
           </div>
 
-          {evidenceUpload.status === 'uploading' && <p className="mt-4 text-sm text-muted" role="status">Uploading {evidence.length} evidence file{evidence.length === 1 ? '' : 's'}…</p>}
-          {evidenceUpload.status === 'error' && (
-            <div className="mt-4 w-full rounded-2xl border border-danger/30 bg-dangersoft p-4 text-left">
-              <p className="text-sm font-semibold text-danger">Evidence upload failed</p>
-              <p className="mt-1 text-xs leading-relaxed text-danger">{evidenceUpload.error}</p>
-              <Btn variant="red" className="mt-3" onClick={retryEvidenceUpload} disabled={!!pending}>
-                {pending === 'uploading' ? 'Uploading…' : 'Retry evidence upload'}
-              </Btn>
-            </div>
-          )}
-          {evidenceUpload.status === 'complete' && evidenceUpload.items.length > 0 && (
-            <div className="mt-4 w-full rounded-2xl border border-sage/30 bg-sagesoft p-4 text-left">
-              <p className="text-sm font-semibold text-sage">{evidenceUpload.items.length} evidence file{evidenceUpload.items.length === 1 ? '' : 's'} uploaded</p>
-              <ul className="mt-2 space-y-1 text-xs text-ink">
-                {evidenceUpload.items.map((item) => <li key={item.id}>{item.filename} · {fileMeta({ size: item.sizeBytes }).size} · {item.mediaType}</li>)}
-              </ul>
-            </div>
-          )}
-
           <div className="mt-6 flex w-full flex-col gap-3 sm:flex-row">
-            <Btn variant="dark" className="flex-1" onClick={() => navigate('profile')}>
-              My Grievances <ArrowRight className="h-4 w-4" />
+            <Btn variant="dark" className="flex-1" onClick={() => navigate('track/' + submitted)}>
+              Track Complaint <ArrowRight className="h-4 w-4" />
             </Btn>
             <Btn variant="outline" className="flex-1" onClick={() => navigate('')}>
               Back to Home
@@ -493,7 +517,11 @@ export default function FileGrievance() {
   const placeLine = [loc.address, loc.landmark, loc.city].filter(Boolean).join(', ')
 
   return (
-    <div className="mx-auto w-full max-w-[600px] px-5 pb-10 pt-5 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10">
+    <div
+      ref={formRef}
+      style={kbInset > 120 ? { paddingBottom: kbInset + 32 } : undefined}
+      className="mx-auto w-full max-w-[600px] px-5 pb-10 pt-5 md:mt-8 md:max-w-[720px] md:rounded-[32px] md:border md:border-line md:bg-surface md:p-8 md:shadow-card lg:mt-10 lg:p-10"
+    >
       <div className="flex items-center gap-4">
         <button onClick={back} aria-label="Go back" className="grid h-10 w-10 place-items-center rounded-full text-ink hover:bg-surface2">
           <ArrowLeft className="h-5 w-5" />
@@ -544,7 +572,7 @@ export default function FileGrievance() {
                 >
                   {c.image ? (
                     <>
-                      <img src={c.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                      <img src={c.image} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
                       <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
                       <span className="relative mt-auto pb-2 text-[13px] text-white drop-shadow">{c.label}</span>
                     </>
@@ -567,7 +595,8 @@ export default function FileGrievance() {
           <div className="relative mt-5 rounded-[22px] border border-line bg-bg focus-within:border-clay">
             <textarea
               value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+              onChange={(e) => setDescription(cleanInput(e.target.value).slice(0, LIMITS.descriptionMax))}
+              maxLength={LIMITS.descriptionMax}
               rows={4}
               placeholder="Describe your issue..."
               aria-label="Describe your issue"
@@ -575,7 +604,7 @@ export default function FileGrievance() {
             />
             <span className="pointer-events-none absolute bottom-3 right-4 text-[12px] text-muted">{description.length}/500</span>
           </div>
-          {description.length > 0 && description.trim().length < 10 && <p className="mt-2 text-xs text-danger">Add a few more words (at least 10 characters).</p>}
+          {description.length > 0 && <FieldError>{validateDescription(description)}</FieldError>}
           {categoryId && (
             <p className="mt-3 flex items-center gap-2 text-xs text-muted">
               <Building2 className="h-3.5 w-3.5" /> Goes to {cat.dept} · {cat.slaDays}-day SLA
@@ -630,11 +659,13 @@ export default function FileGrievance() {
               <textarea
                 id="addr"
                 value={address}
-                onChange={(e) => setAddress(e.target.value.slice(0, 200))}
+                onChange={(e) => setAddress(cleanInput(e.target.value).slice(0, LIMITS.addressMax))}
+                maxLength={LIMITS.addressMax}
                 rows={3}
                 placeholder="e.g. Market Junction, Ward 12 Main Road"
                 className="mt-1.5 w-full resize-none rounded-[20px] border border-line bg-bg px-4 py-3 text-base leading-relaxed text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
               />
+              {address.trim().length > 0 && <FieldError>{validateAddress(address)}</FieldError>}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -642,7 +673,8 @@ export default function FileGrievance() {
                 <input
                   id="landmark"
                   value={landmark}
-                  onChange={(e) => setLandmark(e.target.value.slice(0, 80))}
+                  onChange={(e) => setLandmark(cleanInput(e.target.value).slice(0, LIMITS.landmark))}
+                  maxLength={LIMITS.landmark}
                   placeholder="Near SBI ATM"
                   className="mt-1.5 h-12 w-full rounded-[18px] border border-line bg-bg px-4 text-base text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
                 />
@@ -652,7 +684,8 @@ export default function FileGrievance() {
                 <input
                   id="city"
                   value={city}
-                  onChange={(e) => setCity(e.target.value.slice(0, 40))}
+                  onChange={(e) => setCity(cleanInput(e.target.value).replace(/[^\p{L} .'-]/gu, '').slice(0, LIMITS.city))}
+                  maxLength={LIMITS.city}
                   placeholder="Pune"
                   className="mt-1.5 h-12 w-full rounded-[18px] border border-line bg-bg px-4 text-base text-ink outline-none placeholder:text-muted/70 focus:border-clay md:text-[15px]"
                 />
@@ -666,7 +699,7 @@ export default function FileGrievance() {
       {step === 2 && (
         <div className="animate-rise mt-8">
           <h2 className="font-serif text-[30px] font-semibold leading-tight text-ink">Add evidence</h2>
-          <p className="mt-1.5 text-[14px] text-muted">JPG, PNG and PDF files help the officer act faster. This step is optional.</p>
+          <p className="mt-1.5 text-[14px] text-muted">Photos or videos help the officer act faster. This step is optional.</p>
 
           <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-1">
             <button
@@ -677,7 +710,7 @@ export default function FileGrievance() {
               <CloudUpload className="h-9 w-9 text-ink lg:h-8 lg:w-8" strokeWidth={1.6} />
               <span>
                 <span className="block text-[15px] font-semibold text-ink">Upload files</span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted">JPG, PNG or PDF · up to 4 files · 10 MB each</span>
+                <span className="mt-0.5 block text-xs leading-relaxed text-muted">{FILE_HINT}</span>
               </span>
             </button>
 
@@ -693,9 +726,8 @@ export default function FileGrievance() {
               </span>
             </button>
           </div>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
-
-          {evidenceError && <p className="mt-3 text-sm text-danger" role="alert">{evidenceError}</p>}
+          <input ref={fileRef} type="file" accept={ACCEPT_ATTR} multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = '' }} />
+          <FieldError>{fileError}</FieldError>
 
           {evidence.length > 0 && (
             <ul className="mt-4 space-y-2">
@@ -708,7 +740,7 @@ export default function FileGrievance() {
                     <p className="truncate text-sm font-semibold text-ink">{f.name}</p>
                     <p className="text-xs text-muted">{f.size}{f.source === 'camera' ? ' · camera' : ''}</p>
                   </div>
-                  <button onClick={() => { setEvidence((current) => current.filter((e) => e.id !== f.id)); setEvidenceError('') }} aria-label={'Remove ' + f.name} className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-danger">
+                  <button onClick={() => setEvidence(evidence.filter((e) => e.id !== f.id))} aria-label={'Remove ' + f.name} className="rounded-full p-2 text-muted hover:bg-surface2 hover:text-danger">
                     <X className="h-4 w-4" />
                   </button>
                 </li>
@@ -730,12 +762,14 @@ export default function FileGrievance() {
               <input
                 id="title"
                 value={title}
-                onChange={(e) => setTitle(e.target.value.slice(0, 70))}
+                onChange={(e) => { setTitle(cleanInput(e.target.value).slice(0, LIMITS.title)); setError('') }}
+                maxLength={LIMITS.title}
                 placeholder={cat.label + ' Issue'}
                 className="mt-1.5 w-full rounded-xl border border-line bg-surface px-3 py-3 text-base font-semibold text-ink outline-none focus:border-clay md:text-[15px]"
               />
             </div>
             <div className="grid grid-cols-2 gap-4 text-sm">
+              <FieldError>{validateTitle(title)}</FieldError>
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">Category</p>
                 <p className="mt-1 font-medium text-ink">{cat.label}</p>
@@ -776,17 +810,18 @@ export default function FileGrievance() {
             </div>
             <div className="flex items-start gap-2 rounded-2xl bg-[var(--amber-soft)] p-3 text-xs leading-relaxed text-ink">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-clay" />
-              <span>The department resolution clock starts at the first officer assignment, not at filing.</span>
+              <span>
+                Target deadline: <strong>{fmtDate(new Date(Date.now() + cat.slaDays * 86400000).toISOString())}</strong> ({cat.slaDays} days). The SLA clock starts when an officer is assigned.
+              </span>
             </div>
           </div>
           {error && <p className="mt-3 text-sm text-danger">{error}</p>}
-          {creationUncertain && <a href="#/profile" className="mt-2 inline-block text-sm font-semibold text-clay hover:underline">Check My Complaints before retrying</a>}
         </div>
       )}
 
       <div className="sticky bottom-[76px] z-20 -mx-5 mt-8 flex items-center gap-3 bg-bg/90 px-5 py-3 backdrop-blur lg:static lg:mx-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
         {step > 0 && (
-          <Btn variant="light" onClick={back} disabled={!!pending} className="px-5">
+          <Btn variant="light" onClick={back} className="px-5">
             <ArrowLeft className="h-4 w-4" /> Back
           </Btn>
         )}
@@ -796,8 +831,8 @@ export default function FileGrievance() {
           </Btn>
         )}
         {step === 3 && (
-          <Btn variant="dark" onClick={handleSubmit} disabled={!!pending || creationUncertain} className="flex-1 lg:flex-none lg:min-w-[240px]">
-            {pending === 'creating' ? 'Submitting…' : pending === 'uploading' ? 'Uploading evidence…' : 'Submit Grievance'} {!pending && <ArrowRight className="h-4 w-4" />}
+          <Btn variant="dark" onClick={handleSubmit} disabled={pending} aria-busy={pending} className="flex-1 lg:flex-none lg:min-w-[240px]">
+            {pending ? 'Submitting...' : 'Submit Grievance'} {!pending && <ArrowRight className="h-4 w-4" />}
           </Btn>
         )}
       </div>

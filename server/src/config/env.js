@@ -55,11 +55,17 @@ if(storageRelative===''||(!isAbsolute(storageRelative)&&storageRelative!=='..'&&
   throw new Error('EVIDENCE_STORAGE_DIR must be outside the project directory.')
 }
 
+const escalationCheckIntervalMs = Number(process.env.ESCALATION_CHECK_INTERVAL_MS ?? 300000)
+if (!Number.isInteger(escalationCheckIntervalMs) || escalationCheckIntervalMs < 0) {
+  throw new Error('ESCALATION_CHECK_INTERVAL_MS must be 0 (off) or a positive integer.')
+}
+
 export const env = Object.freeze({
   nodeEnv,
   port,
   frontendOrigin,
   evidenceStorageDirectory,
+  escalationCheckIntervalMs,
   database: Object.freeze(connectionString ? {
     connectionString,
     ssl: { rejectUnauthorized: false },

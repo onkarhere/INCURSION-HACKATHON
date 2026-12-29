@@ -1,70 +1,198 @@
-import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Sparkles, UserRound } from 'lucide-react'
-import { navigate } from '../App.jsx'
-import { SectionLabel, Logo } from '../components/ui.jsx'
-import { usePublicTransparency } from '../hooks/usePublicTransparency.js'
+import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Bell, Sun, Moon } from 'lucide-react'
+import { useApp, derive, timeAgo } from '../store.jsx'
+import { navigate } from '../router.js'
+import { CountUp, StatusStamp, SectionLabel, Logo, useMediaQuery } from '../components/ui.jsx'
 
 const STEPS = [
-  { n: '1. Report', d: 'File a grievance and get a unique tracking ID.', icon: FileText, bg: '#f5e3d1', fg: '#5a3418' },
-  { n: '2. Assign', d: 'Department and officer are recorded; SLA starts.', icon: Users, bg: '#ece8fb', fg: '#3d3480' },
-  { n: '3. Act + Evidence', d: 'Officer records actions with supporting proof.', icon: Cog, bg: '#e2f1ea', fg: '#2c5f47' },
-  { n: '4. Verify', d: 'Citizen confirms or disputes the closure.', icon: ShieldCheck, bg: '#fbe6dd', fg: '#7a3a24' },
-  { n: '5. Resolved', d: 'Only when verified by the citizen.', icon: CheckCircle2, bg: '#e6f2dc', fg: '#3a6326' },
+  {
+    n: '1. Report',
+    label: 'Report',
+    d: 'File a grievance and get a tracking ID.',
+    icon: FileText,
+    bg: '#f5e3d1',
+    fg: '#5a3418',
+    circle: 'bg-[#fce0cd] text-[#b54a28] dark:bg-[#3a2418] dark:text-[#f2a882]',
+  },
+  {
+    n: '2. Assign',
+    label: 'Assign',
+    d: 'Department and officer are assigned.',
+    icon: Users,
+    bg: '#ece8fb',
+    fg: '#3d3480',
+    circle: 'bg-[#dfe9fb] text-[#3f62c9] dark:bg-[#1e2a44] dark:text-[#9db4f2]',
+  },
+  {
+    n: '3. Act + Evidence',
+    label: 'Act + Evidence',
+    d: 'Officer completes work and uploads proof.',
+    icon: Cog,
+    bg: '#e2f1ea',
+    fg: '#2c5f47',
+    circle: 'bg-[#eae2f8] text-[#6b4bb8] dark:bg-[#2c2342] dark:text-[#c0a8f0]',
+  },
+  {
+    n: '4. Verify',
+    label: 'Verify',
+    d: 'Citizen verifies the work.',
+    icon: ShieldCheck,
+    bg: '#fbe6dd',
+    fg: '#7a3a24',
+    circle: 'bg-[#fde7c2] text-[#ab741b] dark:bg-[#3a2b15] dark:text-[#f2c37a]',
+  },
+  {
+    n: '5. Resolved',
+    label: 'Resolved',
+    d: 'Complaint officially closed.',
+    icon: CheckCircle2,
+    bg: '#e6f2dc',
+    fg: '#3a6326',
+    circle: 'bg-[#2f6d46] text-white',
+  },
 ]
 
-function homeStats(status, data) {
-  const unavailable = status === 'error' ? 'Unavailable' : '…'
-  const rate = data?.verifiedClosureRate?.rate
-  const total = data?.totalGrievances
-  const duration = data?.averageHoursToFirstResolutionAttempt?.hours
-  return [
-    { value: status === 'ready' ? (rate === null ? 'Withheld' : `${rate.toFixed(1)}%`) : unavailable, label: 'Verified closure rate', icon: Check, tone: 'sage' },
-    { value: status === 'ready' ? (duration === null ? 'Insufficient data' : duration < 24 ? `${duration.toFixed(1)} hrs` : `${(duration / 24).toFixed(1)} days`) : unavailable, label: 'Time to first attempt', icon: Clock, tone: 'amber' },
-    { value: status === 'ready' ? (total?.count === null ? 'Withheld' : total?.count?.toLocaleString() ?? '0') : unavailable, label: 'Total grievances', icon: BarChart3, tone: 'blue' },
-    { value: status === 'ready' ? String(data.departments.length) : unavailable, label: 'Departments with reportable totals', icon: Landmark, tone: 'clay' },
-  ]
+const STATS = [
+  { value: 94, suffix: '%', label: 'Verified Closures', icon: Check, tone: 'sage' },
+  { value: 12, suffix: ' min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
+  { value: 98, suffix: '%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
+  { value: 16, suffix: '', label: 'Departments Online', icon: Landmark, tone: 'clay' },
+]
+
+function HowItWorksPanel({ className = '' }) {
+  return (
+    <div
+      className={
+        'rounded-[34px] border border-[#f2e0cf] bg-[#fbf1e5] p-5 pb-7 shadow-[0_18px_40px_-24px_rgba(120,80,45,0.35)] dark:border-line dark:bg-surface2 sm:p-8 sm:pb-9 ' +
+        className
+      }
+    >
+      <div className="flex items-center justify-center gap-3">
+        <span className="h-px w-7 bg-clay/60 sm:w-9" />
+        <span className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#9a744f] dark:text-muted">How it works</span>
+        <span className="h-px w-7 bg-clay/60 sm:w-9" />
+      </div>
+      <h2 className="mt-3 text-balance text-center font-serif text-[25px] font-semibold leading-[1.12] tracking-[-0.01em] text-ink sm:text-[32px]">
+        One Platform. One Lifecycle.
+      </h2>
+      <p className="mx-auto mt-2 text-balance max-w-[380px] text-center text-[13.5px] leading-relaxed text-muted sm:text-[15px]">
+        From complaint to resolution, in just a few steps.
+      </p>
+
+      <div className="relative mx-auto mt-7 max-w-[540px] sm:mt-9">
+        <div className="absolute bottom-[30px] left-[29px] top-[30px] w-[2px] rounded-full bg-[#e2d0bd] dark:bg-line sm:left-[33px]" />
+        <ol className="relative">
+          {STEPS.map((s, i) => {
+            const Icon = s.icon
+            const last = i === STEPS.length - 1
+            if (last) {
+              return (
+                <li
+                  key={s.n}
+                  className="relative z-10 -ml-3 mt-4 flex items-center gap-4 rounded-[24px] border border-[#d3e5c2] bg-[#e9f3dd] py-4 pl-3 pr-5 shadow-[0_12px_26px_-16px_rgba(47,109,70,0.45)] dark:border-sage/30 dark:bg-[#223227] sm:mt-5 sm:gap-5 sm:py-5 sm:pl-4 sm:pr-7"
+                >
+                  <span className={'grid h-[60px] w-[60px] shrink-0 place-items-center rounded-full ' + s.circle}>
+                    <Icon className="h-7 w-7" strokeWidth={2.6} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[16.5px] font-bold text-[#1f4a31] dark:text-[#d5ecd9] sm:text-[19px]">{s.label}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-[#4f6d59] dark:text-muted sm:text-[14.5px]">{s.d}</p>
+                  </div>
+                </li>
+              )
+            }
+            return (
+              <li key={s.n} className="relative flex items-center gap-4 sm:gap-5 [&:not(:first-child)]:mt-3 sm:[&:not(:first-child)]:mt-4">
+                <span className={'relative z-10 grid h-[60px] w-[60px] shrink-0 place-items-center rounded-full ' + s.circle}>
+                  <Icon className="h-6 w-6 sm:h-7 sm:w-7" strokeWidth={1.9} />
+                </span>
+                <div className="min-w-0 flex-1 rounded-[24px] bg-[#fffaf4] px-5 py-4 shadow-[0_10px_24px_-14px_rgba(120,80,45,0.3)] ring-1 ring-[#f1e0cf]/80 dark:bg-surface dark:ring-line">
+                  <p className="text-[15.5px] font-bold text-ink sm:text-[18px]">{s.label}</p>
+                  <p className="mt-0.5 text-[13px] leading-snug text-muted sm:text-[14.5px]">{s.d}</p>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+    </div>
+  )
 }
 
-const SNAPSHOT_STATUSES = [
-  ['FILED', 'Filed'],
-  ['IN_PROGRESS', 'In progress'],
-  ['AWAITING_CITIZEN_VERIFICATION', 'Awaiting citizen'],
-  ['DISPUTED', 'Disputed'],
-  ['VERIFIED_RESOLVED', 'Verified resolved'],
-]
+function activitySub(g) {
+  if (g.status === 'verified') return 'Verified by Citizen'
+  if (g.status === 'resolved') return 'Awaiting Citizen Verification'
+  if (g.status === 'in_progress') return g.events[g.events.length - 1]?.title === 'Officer Responded' ? 'Officer Responded' : 'Action in progress'
+  if (g.status === 'disputed') return 'Closure disputed by Citizen'
+  return 'Awaiting department assignment'
+}
 
-function PublicSnapshot({ status, data, error, retry }) {
-  if (status === 'loading') return <p className="py-5 text-[13px] text-muted" role="status">Loading public aggregates…</p>
-  if (status === 'error') return <div className="py-4"><p className="text-[13px] text-danger">{error}</p><button type="button" onClick={retry} className="mt-2 text-xs font-semibold text-clay hover:underline">Retry aggregate load</button></div>
-  return <div className="divide-y divide-line">{SNAPSHOT_STATUSES.map(([code, label]) => {
-    const cell = data.lifecycleCounts.find((item) => item.status === code)
-    const value = !cell || cell.suppressed ? 'Withheld' : cell.count.toLocaleString()
-    return <div key={code} className="flex items-center justify-between gap-3 py-2.5"><span className="text-[13px] text-muted">{label}</span><span className="font-serif text-lg font-bold text-ink">{value}</span></div>
-  })}<p className="pt-3 text-[11px] text-muted">Aggregate totals only. Individual complaint activity is not shown here.</p></div>
+function ActivityRow({ g, mobile = false }) {
+  return (
+    <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
+      <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
+        <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition group-hover:scale-105" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold text-ink sm:text-[15px]">{g.title}</p>
+        <p className="truncate text-[12px] text-muted sm:text-[13px]">{activitySub(g)}</p>
+      </div>
+      <div className="hidden shrink-0 sm:block">
+        <StatusStamp status={g.status} />
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1 sm:gap-1.5 sm:text-[13px]">
+        <span className="text-[11px] text-muted">{timeAgo(g.lastUpdateAt)}</span>
+        <StatusStamp status={g.status} className="px-2 py-0.5 text-[9.5px] tracking-[0.12em] sm:hidden" />
+      </div>
+    </a>
+  )
+}
+
+function ActivityList({ items, mobile = false }) {
+  return (
+    <div className="divide-y divide-line">
+      {items.map((g) => (
+        <ActivityRow key={g.id} g={g} mobile={mobile} />
+      ))}
+    </div>
+  )
 }
 
 export default function Home({ onLogin }) {
-  const transparency = usePublicTransparency()
-  const stats = homeStats(transparency.status, transparency.data)
+  const { state, dispatch } = useApp()
+  const d = derive(state)
+  const recent = d.recent
+  const dark = state.theme === 'dark'
+  const isDesktop = useMediaQuery('(min-width: 768px)')
 
-  return (
-    <>
-      {/* ---------------------------- MOBILE HOME ---------------------------- */}
-      <div className="relative overflow-hidden pb-6 md:hidden">
-        <div className="absolute right-[-30px] top-[96px] h-[300px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
-          <img src="/img/hero-building.jpg" alt="" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
+  // Render only the active layout. This halves the DOM and avoids hidden observers.
+  if (!isDesktop) {
+    return (
+      <div className="relative overflow-hidden pb-6">
+        <div className="absolute right-[-30px] top-0 h-[400px] w-[240px] overflow-hidden rounded-bl-[60px] sm:right-0 sm:w-[320px]">
+          <img src="/img/hero-building.jpg" alt="" fetchpriority="high" decoding="async" className="h-full w-full object-cover object-[70%_center] [mask-image:linear-gradient(to_left,black_55%,transparent_100%)]" />
         </div>
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-gradient-to-b from-[#f7e7da]/80 via-[#f9ede2]/40 to-bg dark:from-[#1b1411]/95 dark:via-[#1b1411]/55 dark:to-bg" />
 
         <div className="relative flex items-center justify-between px-5 pt-5">
           <Logo />
-          <a href="#/profile" aria-label="Open profile" className="relative rounded-full p-2 text-ink">
-            <UserRound className="h-[22px] w-[22px]" />
-          </a>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => dispatch({ type: 'THEME', theme: dark ? 'light' : 'dark' })}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="grid h-10 w-10 place-items-center rounded-full text-ink active:bg-surface2"
+            >
+              {dark ? <Sun className="h-[21px] w-[21px]" /> : <Moon className="h-[21px] w-[21px]" />}
+            </button>
+            <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
+              <Bell className="h-[22px] w-[22px]" />
+              {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
+            </a>
+          </div>
         </div>
 
         <div className="relative px-5 pt-8">
           <h1 className="max-w-[290px] font-serif text-[34px] font-semibold leading-[1.08] tracking-tight text-ink">
-            A grievance isn’t closed until the citizen says it is.
+            A grievance isn’t closed until the <em className="italic text-clay" style={{ fontVariationSettings: '"SOFT" 100, "WONK" 1' }}>citizen</em> says it is.
           </h1>
           <p className="mt-4 max-w-[250px] text-[14px] leading-relaxed text-muted">Track every step. Verify every resolution. Restore public trust.</p>
           <div className="mt-6 flex flex-col items-start gap-3">
@@ -78,33 +206,44 @@ export default function Home({ onLogin }) {
         </div>
 
         <div className="relative mx-4 mt-8 grid grid-cols-3 rounded-[26px] border border-line bg-surface/90 px-2 py-5 shadow-card backdrop-blur">
-          {stats.slice(0, 3).map((s, i) => {
+          {STATS.slice(0, 3).map((s, i) => {
             const Icon = s.icon
-            const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
+            const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
             return (
               <div key={s.label} className={'flex flex-col items-center px-1 text-center ' + (i < 2 ? 'border-r border-line' : '')}>
                 <span className={'mb-2 grid h-8 w-8 place-items-center rounded-full ' + iconBg}>
                   <Icon className="h-4 w-4" strokeWidth={2.4} />
                 </span>
-                <span className="font-serif text-[22px] font-bold leading-none text-ink">{s.value}</span>
+                <span className="font-serif text-[22px] font-bold leading-none text-ink">
+                  <CountUp value={s.value} suffix={s.suffix} />
+                </span>
                 <span className="mt-1.5 text-[11px] leading-tight text-muted">{s.label}</span>
               </div>
             )
           })}
         </div>
 
-        <div className="relative mx-4 mt-4 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
-          <div className="flex items-center justify-between py-2"><span className="text-[15px] font-semibold text-ink">Lifecycle snapshot</span><a href="#/transparency" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">Details <ArrowRight className="h-3.5 w-3.5" /></a></div>
-          <PublicSnapshot {...transparency} />
+        <HowItWorksPanel className="relative mx-4 mt-7" />
+
+        <div className="relative mx-4 mt-7 rounded-[26px] border border-line bg-surface/90 px-4 py-3 shadow-card backdrop-blur">
+          <div className="flex items-center justify-between py-2">
+            <span className="text-[15px] font-semibold text-ink">Recent Activity</span>
+            <a href="#/track" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink">
+              View all <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+          </div>
+          <ActivityList items={recent} mobile />
         </div>
       </div>
+    )
+  }
 
-      {/* ---------------------------- DESKTOP HOME ---------------------------- */}
-      <div className="hidden md:block">
+  return (
+    <div>
         <section className="relative">
           <div className="relative mx-auto max-w-[1536px] overflow-hidden">
             <div className="absolute inset-y-0 right-0 w-[64%] lg:w-[60%]">
-              <img src="/img/hero-building.jpg" alt="Indian government building at sunrise" className="h-full w-full object-cover object-[60%_center]" />
+              <img src="/img/hero-building.jpg" alt="Indian government building at sunrise" fetchpriority="high" decoding="async" className="h-full w-full object-cover object-[60%_center]" />
               <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/40 to-transparent" />
               <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-bg to-transparent" />
             </div>
@@ -112,7 +251,7 @@ export default function Home({ onLogin }) {
             <div className="relative mx-auto max-w-[1280px] px-6 pb-32 pt-10 lg:px-8 lg:pb-36 lg:pt-16">
               <div className="max-w-[980px]">
                 <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-4 py-2 text-[13px] font-medium text-ink backdrop-blur">
-                  <Sparkles className="h-4 w-4 text-clay" /> Civic Governance. Reimagined.
+                  Civic Governance. Reimagined.
                 </span>
                 <h1 className="mt-6 font-serif text-[44px] font-semibold leading-[1.06] tracking-[-0.02em] text-ink lg:mt-7 lg:text-[62px] xl:text-[66px]">
                   A grievance isn’t closed
@@ -149,16 +288,18 @@ export default function Home({ onLogin }) {
 
         <section className="relative z-10 mx-auto -mt-16 max-w-[1400px] px-6 lg:-mt-20">
           <div className="grid grid-cols-4 rounded-[30px] border border-line bg-surface px-2 py-6 shadow-soft lg:px-4 lg:py-7">
-            {stats.map((s, i) => {
+            {STATS.map((s, i) => {
               const Icon = s.icon
-              const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-ambersoft text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
+              const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
               return (
                 <div key={s.label} className={'flex min-w-0 flex-col items-center justify-center gap-2 px-2 text-center lg:flex-row lg:gap-4 lg:text-left ' + (i < 3 ? 'border-r border-line' : '')}>
                   <span className={'grid h-10 w-10 shrink-0 place-items-center rounded-full lg:h-11 lg:w-11 ' + iconBg}>
                     <Icon className="h-[18px] w-[18px] lg:h-5 lg:w-5" strokeWidth={2.2} />
                   </span>
                   <div>
-                    <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">{s.value}</p>
+                    <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">
+                      <CountUp value={s.value} suffix={s.suffix} />
+                    </p>
                     <p className="mt-1.5 text-[12px] leading-tight text-muted lg:text-[13px]">{s.label}</p>
                   </div>
                 </div>
@@ -177,7 +318,7 @@ export default function Home({ onLogin }) {
                 One Lifecycle.
               </h2>
               <p className="mt-3 max-w-[420px] text-[15px] leading-relaxed text-muted lg:max-w-[230px] lg:text-[15px]">A transparent journey, from complaint to verified resolution.</p>
-              <button onClick={() => document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })} className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-semibold text-clay hover:underline lg:mt-4">
+              <button onClick={() => navigate('transparency')} className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 text-[14px] font-semibold text-clay hover:underline lg:mt-4">
                 Learn More <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -203,16 +344,18 @@ export default function Home({ onLogin }) {
           <div className="mt-12 grid grid-cols-1 gap-5 lg:mt-14 lg:grid-cols-[1.15fr_1fr] lg:gap-6">
             <div className="rounded-[28px] border border-line bg-surface p-5 shadow-card lg:p-7">
               <div className="flex items-center justify-between">
-                <SectionLabel>Lifecycle snapshot</SectionLabel>
-                <a href="#/transparency" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-clay">View dashboard <ArrowRight className="h-3.5 w-3.5" /></a>
+                <SectionLabel>Recent Activity</SectionLabel>
+                <a href="#/track" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink hover:text-clay">
+                  View all <ArrowRight className="h-3.5 w-3.5" />
+                </a>
               </div>
               <div className="mt-3">
-                <PublicSnapshot {...transparency} />
+                <ActivityList items={recent} />
               </div>
             </div>
 
             <a href="#/transparency" className="group relative flex min-h-[250px] flex-col justify-center overflow-hidden rounded-[28px] bg-[#2a1a12] p-7 text-white shadow-soft lg:min-h-0 lg:p-9">
-              <img src="/img/india-map.jpg" alt="" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover opacity-90 transition duration-500 group-hover:scale-[1.03]" />
+              <img src="/img/india-map.jpg" alt="" loading="lazy" decoding="async" className="absolute inset-y-0 right-0 h-full w-[62%] object-cover opacity-90 transition duration-500 group-hover:scale-[1.03]" />
               <div className="absolute inset-0 bg-gradient-to-r from-[#2a1a12] via-[#2a1a12]/85 to-transparent" />
               <div className="relative max-w-[340px]">
                 <h3 className="font-serif text-[28px] font-medium leading-[1.12] text-[#fdf3e7] lg:text-[32px]">
@@ -227,7 +370,6 @@ export default function Home({ onLogin }) {
             </a>
           </div>
         </section>
-      </div>
-    </>
+    </div>
   )
 }

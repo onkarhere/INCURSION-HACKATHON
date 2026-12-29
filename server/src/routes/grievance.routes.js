@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/authenticate.js'
 import { requireGrievanceAccess, requireRoles } from '../middleware/authorize.js'
 import { ServiceError, fileGrievance, grievanceDetails, listMine } from '../services/grievance.service.js'
 import { assignGrievance } from '../services/assignment.service.js'
+import { ESCALATION_STATUSES, listEscalations, runOverdueCheck } from '../services/escalation.service.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const STATUSES = new Set(['FILED','ASSIGNED','IN_PROGRESS','AWAITING_CITIZEN_VERIFICATION','DISPUTED','VERIFIED_RESOLVED'])
@@ -73,6 +74,19 @@ export function createAssignmentRouter(db = pool) {
       FROM officers o JOIN users u ON u.id=o.user_id JOIN departments d ON d.id=o.department_id
       WHERE o.department_id=$1 AND o.is_active AND u.is_active AND u.role='OFFICER' ORDER BY o.display_name`,[departmentId])
     return sendAuthSuccess(res,{items:result.rows})
+  }))
+  router.get('/escalations', asyncRoute(async (req,res) => {
+    const limit = req.query.limit === undefined ? 25 : Number(req.query.limit)
+    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset)
+    const status = req.query.status
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 10000
+      || (status && !ESCALATION_STATUSES.includes(status))) {
+      return error(res,req,400,'VALIDATION_ERROR','Pagination or status filter is invalid.')
+    }
+    return sendAuthSuccess(res, await listEscalations({ limit, offset, status }, db))
+  }))
+  router.post('/escalations/check', asyncRoute(async (_req,res) => {
+    return sendAuthSuccess(res, await runOverdueCheck(db))
   }))
   router.post('/:grievanceId/assign', asyncRoute(async (req,res) => {
     if (!UUID.test(req.params.grievanceId) || !req.body || typeof req.body !== 'object' || Array.isArray(req.body)
