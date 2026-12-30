@@ -546,7 +546,7 @@ Deno.serve(async (request) => {
       return failure(ctx, error.status || 400, error.code || 'VALIDATION_ERROR', error.message || 'The request could not be completed.')
     }
     if (error?.code === 'ENOENT') return failure(ctx, 404, 'NOT_FOUND', 'The evidence file was not found.')
-    console.error('[api] Unhandled request error.', { name: error?.name, code: error?.code })
+    console.error('[api] Unhandled request error.', error)
     return failure(ctx, 500, 'INTERNAL_ERROR', 'The server could not complete the request.')
   }
 })
