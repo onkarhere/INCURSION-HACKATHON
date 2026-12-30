@@ -1,4 +1,5 @@
-const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '')
+const API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || 'https://nqqpucncejfnjggrufvy.supabase.co/functions/v1').replace(/\/$/, '')
+const SUPABASE_ANON_KEY = (import.meta.env?.VITE_SUPABASE_ANON_KEY || '').trim()
 
 let accessToken = null
 let sessionIdentity = null
@@ -6,9 +7,36 @@ let refreshInFlight = null
 let sessionExpiredHandler = null
 let authChangeHandler = null
 let authChannel = null
+let storedRefreshToken = null
 
 const AUTH_COOKIE_LOCK = 'the-loop-auth-cookie'
 const AUTH_CHANNEL = 'the-loop-auth-session'
+const REFRESH_TOKEN_KEY = 'loop_refresh_token'
+
+function readStoredRefreshToken() {
+  if (storedRefreshToken) return storedRefreshToken
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const value = localStorage.getItem(REFRESH_TOKEN_KEY)
+      if (value) storedRefreshToken = value
+    }
+  } catch {}
+  return storedRefreshToken
+}
+
+function writeStoredRefreshToken(token) {
+  if (typeof token !== 'string' || !token) {
+    removeStoredRefreshToken()
+    return
+  }
+  storedRefreshToken = token
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(REFRESH_TOKEN_KEY, token) } catch {}
+}
+
+function removeStoredRefreshToken() {
+  storedRefreshToken = null
+  try { if (typeof localStorage !== 'undefined') localStorage.removeItem(REFRESH_TOKEN_KEY) } catch {}
+}
 
 export class ApiError extends Error {
   constructor({ status, code, message, details = [], requestId = null, headers = null }) {
@@ -48,6 +76,7 @@ export function setAccessToken(token) {
 export function clearClientSession() {
   accessToken = null
   sessionIdentity = null
+  removeStoredRefreshToken()
 }
 
 function identityOf(user) {
@@ -121,6 +150,7 @@ async function parseResponse(response, responseType) {
 async function send(path, options = {}) {
   const { body, headers: suppliedHeaders, credentials, responseType, ...fetchOptions } = options
   const headers = new Headers(suppliedHeaders || {})
+  if (SUPABASE_ANON_KEY) headers.set('apikey', SUPABASE_ANON_KEY)
   let requestBody = body
   if (body !== undefined && !(body instanceof FormData) && !(body instanceof Blob) && !(body instanceof ArrayBuffer)) {
     headers.set('Content-Type', 'application/json')
@@ -144,7 +174,8 @@ export function refreshSession() {
   if (!refreshInFlight) {
     const expectedIdentity = sessionIdentity
     refreshInFlight = withAuthCookieLock(async () => {
-      const envelope = await send('/api/auth/refresh', { method: 'POST', credentials: 'include' })
+      const storedToken = readStoredRefreshToken()
+      const envelope = await send('/api/auth/refresh', { method: 'POST', credentials: 'include', body: storedToken ? { refreshToken: storedToken } : {} })
       const data = envelope?.data
       if (!data?.accessToken || !data?.user) throw new ApiError({ status: 500, code: 'INVALID_AUTH_RESPONSE', message: 'The server returned an invalid session response.' })
       const nextIdentity = identityOf(data.user)
@@ -154,6 +185,7 @@ export function refreshSession() {
       }
       setAccessToken(data.accessToken)
       sessionIdentity = nextIdentity
+      writeStoredRefreshToken(data.refreshToken)
       return data
     }).finally(() => { refreshInFlight = null })
   }
@@ -210,6 +242,7 @@ export async function login(email, password) {
     if (!data?.accessToken || !data?.user) throw new ApiError({ status: 500, code: 'INVALID_AUTH_RESPONSE', message: 'The server returned an invalid login response.' })
     setAccessToken(data.accessToken)
     sessionIdentity = identityOf(data.user)
+    writeStoredRefreshToken(data.refreshToken)
     notifyAuthChange('session-changed')
     return data
   })
@@ -227,15 +260,17 @@ export async function demoLogin(account) {
     if (!data?.accessToken || !data?.user) throw new ApiError({ status: 500, code: 'INVALID_AUTH_RESPONSE', message: 'The server returned an invalid demo login response.' })
     setAccessToken(data.accessToken)
     sessionIdentity = identityOf(data.user)
+    writeStoredRefreshToken(data.refreshToken)
     notifyAuthChange('session-changed')
     return data
   })
 }
 
 export async function logout() {
+  const refreshToken = readStoredRefreshToken()
   clearClientSession()
   try {
-    const operation = () => send('/api/auth/logout', { method: 'POST', credentials: 'include' })
+    const operation = () => send('/api/auth/logout', { method: 'POST', credentials: 'include', body: refreshToken ? { refreshToken } : {} })
     const locks = globalThis.navigator?.locks
     // Logout remains available without Web Locks; the backend resolves current and consumed refresh hashes to one session.
     return locks && typeof locks.request === 'function'

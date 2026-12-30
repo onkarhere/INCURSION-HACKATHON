@@ -11,3 +11,6 @@ mockups
 .cloud-attachments
 .freebuff
 /freebuff-sites-build/
+
+# Supabase CLI temp
+supabase/.temp/
