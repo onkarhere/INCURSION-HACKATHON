@@ -1,7 +1,19 @@
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Search, Check, Clock, BarChart3, Landmark, FileText, Users, Cog, ShieldCheck, CheckCircle2, Bell, Sun, Moon } from 'lucide-react'
-import { useApp, derive, timeAgo } from '../store.jsx'
+import { useApp, timeAgo } from '../store.jsx'
 import { navigate } from '../router.js'
+import { CATEGORIES } from '../data.js'
 import { CountUp, StatusStamp, SectionLabel, Logo, useMediaQuery } from '../components/ui.jsx'
+import { usePublicTransparency } from '../hooks/usePublicTransparency.js'
+
+const UI_STATUS = {
+  FILED: 'filed',
+  ASSIGNED: 'assigned',
+  IN_PROGRESS: 'in_progress',
+  AWAITING_CITIZEN_VERIFICATION: 'resolved',
+  DISPUTED: 'disputed',
+  VERIFIED_RESOLVED: 'verified',
+}
 
 const STEPS = [
   {
@@ -51,12 +63,28 @@ const STEPS = [
   },
 ]
 
-const STATS = [
-  { value: 94, suffix: '%', label: 'Verified Closures', icon: Check, tone: 'sage' },
-  { value: 12, suffix: ' min', label: 'Average Assignment', icon: Clock, tone: 'amber' },
-  { value: 98, suffix: '%', label: 'SLA Compliance', icon: BarChart3, tone: 'blue' },
-  { value: 16, suffix: '', label: 'Departments Online', icon: Landmark, tone: 'clay' },
-]
+function liveStats(data) {
+  const verifiedRate = data?.verifiedClosureRate?.rate
+  const disputeRate = data?.disputeRate?.rate
+  const hours = data?.averageHoursToFirstResolutionAttempt?.hours
+  const departments = Array.isArray(data?.departments) ? data.departments.length : null
+  const avg = typeof hours === 'number'
+    ? hours < 24
+      ? { value: hours, suffix: ' hrs', decimals: 1, label: 'Avg. First Response' }
+      : { value: hours / 24, suffix: ' days', decimals: 1, label: 'Avg. First Response' }
+    : { value: null, suffix: '', decimals: 0, label: 'Avg. First Response' }
+  return [
+    { value: typeof verifiedRate === 'number' ? verifiedRate : null, suffix: '%', decimals: 1, label: 'Verified Closures', icon: Check, tone: 'sage' },
+    { ...avg, icon: Clock, tone: 'amber' },
+    { value: typeof disputeRate === 'number' ? disputeRate : null, suffix: '%', decimals: 1, label: 'Disputes', icon: BarChart3, tone: 'blue' },
+    { value: typeof departments === 'number' ? departments : null, suffix: '', decimals: 0, label: 'Departments Reporting', icon: Landmark, tone: 'clay' },
+  ]
+}
+
+function StatValue({ stat }) {
+  if (stat.value === null || stat.value === undefined) return <span className="text-muted">—</span>
+  return <CountUp value={stat.value} suffix={stat.suffix} decimals={stat.decimals} />
+}
 
 function HowItWorksPanel({ className = '' }) {
   return (
@@ -121,14 +149,14 @@ function HowItWorksPanel({ className = '' }) {
 function activitySub(g) {
   if (g.status === 'verified') return 'Verified by Citizen'
   if (g.status === 'resolved') return 'Awaiting Citizen Verification'
-  if (g.status === 'in_progress') return g.events[g.events.length - 1]?.title === 'Officer Responded' ? 'Officer Responded' : 'Action in progress'
+  if (g.status === 'in_progress') return g.events?.[g.events.length - 1]?.title === 'Officer Responded' ? 'Officer Responded' : 'Action in progress'
   if (g.status === 'disputed') return 'Closure disputed by Citizen'
   return 'Awaiting department assignment'
 }
 
 function ActivityRow({ g, mobile = false }) {
   return (
-    <a href={'#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
+    <a href={g.href || '#/complaint/' + g.id} className="group flex items-center gap-3 py-3.5 sm:gap-4">
       <div className="h-[46px] w-[64px] shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-[#d9b18a] to-[#8a5a34] sm:h-[52px] sm:w-[74px]">
         <img src={mobile ? (g.mobileImage || g.image || '/img/m-thumb-road.jpg') : g.image || '/img/thumb-road.jpg'} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition group-hover:scale-105" />
       </div>
@@ -157,12 +185,67 @@ function ActivityList({ items, mobile = false }) {
   )
 }
 
+function ActivityCard({ signedIn, status, items, mobile = false }) {
+  if (items.length > 0) return <ActivityList items={items} mobile={mobile} />
+  const text = !signedIn
+    ? <><a href="#/profile" className="font-semibold text-clay hover:underline">Sign in</a> to see your recent complaints.</>
+    : status === 'loading' ? 'Loading your recent complaints...'
+    : status === 'error' ? 'Your recent complaints could not be loaded.'
+    : 'No complaints filed yet.'
+  return <p className="py-6 text-center text-[13px] leading-relaxed text-muted">{text}</p>
+}
+
 export default function Home({ onLogin }) {
-  const { state, dispatch } = useApp()
-  const d = derive(state)
-  const recent = d.recent
+  const { state, dispatch, session, apiRequest } = useApp()
+  const signedIn = session.user?.role === 'CITIZEN'
+  const [recent, setRecent] = useState({ status: 'idle', items: [] })
+  const [unread, setUnread] = useState(0)
+  const { data: transparency } = usePublicTransparency()
+  const stats = useMemo(() => liveStats(transparency), [transparency])
   const dark = state.theme === 'dark'
   const isDesktop = useMediaQuery('(min-width: 768px)')
+
+  useEffect(() => {
+    const role = session.user?.role
+    if (!role || !['CITIZEN', 'OFFICER', 'ASSIGNER'].includes(role)) {
+      setUnread(0)
+      return
+    }
+    let cancelled = false
+    apiRequest('/api/notifications?limit=1')
+      .then((envelope) => {
+        if (!cancelled) setUnread(Number(envelope?.data?.unread) || 0)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [session.user?.id, session.user?.role, apiRequest])
+
+  useEffect(() => {
+    if (!signedIn) {
+      setRecent({ status: 'idle', items: [] })
+      return
+    }
+    let cancelled = false
+    setRecent({ status: 'loading', items: [] })
+    apiRequest('/api/grievances/mine?limit=3')
+      .then((envelope) => {
+        if (cancelled) return
+        const items = (envelope?.data?.items || []).map((item) => ({
+          id: item.id,
+          title: item.title,
+          status: UI_STATUS[item.status] || 'filed',
+          lastUpdateAt: item.updatedAt || item.createdAt,
+          events: [],
+          image: CATEGORIES.find((category) => category.id === item.category)?.image || '/img/thumb-road.jpg',
+          href: '#/complaint/' + item.id,
+        }))
+        setRecent({ status: 'ready', items })
+      })
+      .catch(() => {
+        if (!cancelled) setRecent({ status: 'error', items: [] })
+      })
+    return () => { cancelled = true }
+  }, [signedIn, apiRequest])
 
   // Render only the active layout. This halves the DOM and avoids hidden observers.
   if (!isDesktop) {
@@ -185,7 +268,7 @@ export default function Home({ onLogin }) {
             </button>
             <a href="#/profile" aria-label="Notifications" className="relative rounded-full p-2 text-ink">
               <Bell className="h-[22px] w-[22px]" />
-              {d.unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
+              {unread > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-danger" />}
             </a>
           </div>
         </div>
@@ -206,7 +289,7 @@ export default function Home({ onLogin }) {
         </div>
 
         <div className="relative mx-4 mt-8 grid grid-cols-3 rounded-[26px] border border-line bg-surface/90 px-2 py-5 shadow-card backdrop-blur">
-          {STATS.slice(0, 3).map((s, i) => {
+          {stats.slice(0, 3).map((s, i) => {
             const Icon = s.icon
             const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue' }[s.tone]
             return (
@@ -215,7 +298,7 @@ export default function Home({ onLogin }) {
                   <Icon className="h-4 w-4" strokeWidth={2.4} />
                 </span>
                 <span className="font-serif text-[22px] font-bold leading-none text-ink">
-                  <CountUp value={s.value} suffix={s.suffix} />
+                  <StatValue stat={s} />
                 </span>
                 <span className="mt-1.5 text-[11px] leading-tight text-muted">{s.label}</span>
               </div>
@@ -232,7 +315,7 @@ export default function Home({ onLogin }) {
               View all <ArrowRight className="h-3.5 w-3.5" />
             </a>
           </div>
-          <ActivityList items={recent} mobile />
+          <ActivityCard signedIn={signedIn} status={recent.status} items={recent.items} mobile />
         </div>
       </div>
     )
@@ -288,7 +371,7 @@ export default function Home({ onLogin }) {
 
         <section className="relative z-10 mx-auto -mt-16 max-w-[1400px] px-6 lg:-mt-20">
           <div className="grid grid-cols-4 rounded-[30px] border border-line bg-surface px-2 py-6 shadow-soft lg:px-4 lg:py-7">
-            {STATS.map((s, i) => {
+            {stats.map((s, i) => {
               const Icon = s.icon
               const iconBg = { sage: 'bg-sagesoft text-sage', amber: 'bg-[var(--amber-soft)] text-amber', blue: 'bg-bluesoft text-blue', clay: 'bg-[var(--amber-soft)] text-clay' }[s.tone]
               return (
@@ -298,7 +381,7 @@ export default function Home({ onLogin }) {
                   </span>
                   <div>
                     <p className="font-serif text-[24px] font-bold leading-none text-ink lg:text-[28px]">
-                      <CountUp value={s.value} suffix={s.suffix} />
+                      <StatValue stat={s} />
                     </p>
                     <p className="mt-1.5 text-[12px] leading-tight text-muted lg:text-[13px]">{s.label}</p>
                   </div>
@@ -350,7 +433,7 @@ export default function Home({ onLogin }) {
                 </a>
               </div>
               <div className="mt-3">
-                <ActivityList items={recent} />
+                <ActivityCard signedIn={signedIn} status={recent.status} items={recent.items} />
               </div>
             </div>
 

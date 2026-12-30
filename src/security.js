@@ -22,10 +22,11 @@ export const LIMITS = {
   fileMB: 5,
 }
 
-const FILE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4']
+// Keep in sync with the server allowlist in server/src/services/evidence.service.js.
+const FILE_TYPES = ['image/jpeg', 'image/png', 'application/pdf']
 export const ACCEPT_ATTR = FILE_TYPES.join(',')
-export const FILE_HINT = 'JPG, PNG, PDF or MP4 · up to 5 MB each · max 4 files'
-const EXT_OK = /\.(jpe?g|png|webp|pdf|mp4)$/i
+export const FILE_HINT = 'JPG, PNG or PDF · up to 5 MB each · max 4 files'
+const EXT_OK = /\.(jpe?g|png|pdf)$/i
 
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
 
@@ -115,7 +116,7 @@ export function validateTrackingId(value) {
   const s = cleanLine(value).toUpperCase()
   if (!s) return 'Enter a tracking ID.'
   if (looksUnsafe(s)) return 'Use the format GR-2026-78432.'
-  if (!/^GR-2026-\d{5}$/.test(s)) return 'Use the full ID, like GR-2026-78432.'
+  if (!/^GR-\d{4}-\d{5,8}$/.test(s)) return 'Use the full ID, like GR-2026-78432.'
   return ''
 }
 
@@ -131,7 +132,7 @@ export function checkFiles(fileList, slotsLeft = LIMITS.files) {
     // Trust only the exact MIME types we render. An empty type may fall back to the extension.
     const typeOk = FILE_TYPES.includes(f.type) || (!f.type && EXT_OK.test(f.name || ''))
     if (!typeOk) {
-      errors.push(`“${shortName(f.name)}” is not a JPG, PNG, PDF or MP4.`)
+      errors.push(`“${shortName(f.name)}” is not a JPG, PNG or PDF.`)
       continue
     }
     if (f.size > LIMITS.fileMB * 1024 * 1024) {
@@ -168,23 +169,41 @@ export function useActionGuard(cooldown = 900) {
       if (locked.current) return false
       locked.current = true
       setBusy(true)
-      let ok
-      try {
-        ok = action()
-      } catch (err) {
+      const unlock = () => {
+        timer.current = setTimeout(() => {
+          locked.current = false
+          setBusy(false)
+        }, cooldown)
+      }
+      const cancel = () => {
         locked.current = false
         setBusy(false)
+      }
+      let result
+      try {
+        result = action()
+      } catch (err) {
+        cancel()
         throw err
       }
-      if (ok === false) {
-        locked.current = false
-        setBusy(false)
+      if (result && typeof result.then === 'function') {
+        return result.then(
+          (value) => {
+            if (value === false) cancel()
+            else unlock()
+            return value
+          },
+          (err) => {
+            cancel()
+            throw err
+          },
+        )
+      }
+      if (result === false) {
+        cancel()
         return false
       }
-      timer.current = setTimeout(() => {
-        locked.current = false
-        setBusy(false)
-      }, cooldown)
+      unlock()
       return true
     },
     [cooldown],

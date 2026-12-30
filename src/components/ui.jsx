@@ -107,12 +107,12 @@ const STAMP_INK = {
   assigned: { color: 'var(--muted)', tilt: '-2deg' },
 }
 
-export function CountUp({ value, suffix = '', duration = 1.2, className = '' }) {
+export function CountUp({ value, suffix = '', duration = 1.2, decimals = 0, className = '' }) {
   const [ref, p] = useReveal(duration)
   const shown = value * easeOutCubic(p)
   return (
     <span ref={ref} className={'tabular-nums ' + className}>
-      {Math.round(shown)}
+      {shown.toFixed(decimals)}
       {suffix}
     </span>
   )

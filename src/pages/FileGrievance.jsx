@@ -171,8 +171,17 @@ function CameraSheet({ open, onClose, onCapture, onFallbackFiles }) {
   )
 }
 
-export default function FileGrievance() {
-  const { state, dispatch } = useApp()
+async function evidenceFile(entry) {
+  if (entry.raw) return entry.raw
+  if (typeof entry.preview === 'string' && entry.preview.startsWith('data:image/')) {
+    const blob = await (await fetch(entry.preview)).blob()
+    return new File([blob], entry.name || 'camera.jpg', { type: 'image/jpeg' })
+  }
+  return null
+}
+
+export default function FileGrievance({ onLogin }) {
+  const { state, apiRequest } = useApp()
   const [step, setStep] = useState(0)
   const [categoryId, setCategoryId] = useState('')
   const [description, setDescription] = useState('')
@@ -185,6 +194,7 @@ export default function FileGrievance() {
   const [evidence, setEvidence] = useState([])
   const [cameraOpen, setCameraOpen] = useState(false)
   const [submitted, setSubmitted] = useState(null)
+  const [uploadWarning, setUploadWarning] = useState('')
   const [copied, setCopied] = useState(false)
   const copyTimer = useRef(null)
   const [pending, run] = useActionGuard()
@@ -285,6 +295,7 @@ export default function FileGrievance() {
   }, [])
 
   const cat = CATEGORIES.find((c) => c.id === categoryId)
+  const isCitizen = state.user.signedIn && state.user.role === 'citizen'
   const hasPlace = address.trim().length >= 5 || !!coords
   const canNext =
     step === 0 ? !!categoryId && description.trim().length >= 10 : step === 1 ? hasPlace : true
@@ -300,27 +311,23 @@ export default function FileGrievance() {
     }
     const { accepted, errors } = checkFiles(list, slots)
     setFileError(errors.slice(0, 2).join(' '))
-    const added = accepted.map((f) => {
-      const isImage = f.type.startsWith('image/')
-      return {
-        id: 'ev-' + Date.now() + '-' + ++idRef.current,
-        name: cleanLine(f.name).slice(0, 80) || 'file',
-        size: fileMeta(f).size,
-        source,
-        preview: null,
-        file: isImage && f.size < 2500000 ? f : null,
-      }
-    })
-    // Keep the file only for the short preview read; it is not shown or saved.
-    setEvidence((prev) => [...prev, ...added].slice(0, LIMITS.files).map(({ file, ...entry }) => entry))
-    added.forEach(({ id, file }) => {
-      if (!file) return
+    const added = accepted.map((f) => ({
+      id: 'ev-' + Date.now() + '-' + ++idRef.current,
+      name: cleanLine(f.name).slice(0, 80) || 'file',
+      size: fileMeta(f).size,
+      source,
+      preview: null,
+      raw: f,
+    }))
+    setEvidence((prev) => [...prev, ...added].slice(0, LIMITS.files))
+    added.forEach(({ id, raw }) => {
+      if (!raw.type.startsWith('image/') || raw.size >= 2500000) return
       const reader = new FileReader()
       reader.onload = () => {
         if (typeof reader.result !== 'string' || !reader.result.startsWith('data:image/')) return
         setEvidence((prev) => prev.map((e) => (e.id === id ? { ...e, preview: reader.result } : e)))
       }
-      reader.readAsDataURL(file)
+      reader.readAsDataURL(raw)
     })
   }
 
@@ -369,10 +376,11 @@ export default function FileGrievance() {
 
   // Validate once more before saving. One tap only: the guard ignores repeat clicks.
   const handleSubmit = () =>
-    run(() => {
+    run(async () => {
       setError('')
-      if (state.grievances.length >= 120) {
-        setError('Prototype storage is full. Reset demo data from the footer to file more.')
+      setUploadWarning('')
+      if (!isCitizen) {
+        setError('Sign in with a demo citizen account to file a grievance.')
         return false
       }
       if (!categoryId) {
@@ -402,24 +410,53 @@ export default function FileGrievance() {
         setStep(1)
         return false
       }
-      let id
-      do {
-        id = 'GR-2026-' + Math.floor(10000 + Math.random() * 89999)
-      } while (state.grievances.some((g) => g.id === id))
-      dispatch({
-        type: 'FILE',
-        payload: {
-          id,
-          categoryId,
-          description: cleanInput(description).trim(),
-          title: cleanLine(title),
-          location: locationPayload(),
-          evidence: evidence.map(({ name, size, source }) => ({ name, size, source })),
-        },
-      })
-      setSubmitted(id)
-      setStep(4)
-      return true
+      const unsupported = evidence.find((e) => !/\.(jpe?g|png|pdf)$/i.test(e.name || ''))
+      if (unsupported) {
+        setError('Live evidence accepts JPG, PNG or PDF only. Remove "' + unsupported.name + '" and try again.')
+        setStep(2)
+        return false
+      }
+      const loc = locationPayload()
+      const location = {
+        ...(loc.address ? { address: loc.address } : {}),
+        ...(loc.landmark ? { landmark: loc.landmark } : {}),
+        ...(loc.city ? { city: loc.city } : {}),
+        ...(coords ? { latitude: coords.lat, longitude: coords.lng } : {}),
+      }
+      try {
+        const envelope = await apiRequest('/api/grievances', {
+          method: 'POST',
+          body: {
+            category: categoryId,
+            title: cleanLine(title) || (cat.label + ' Issue'),
+            description: cleanInput(description).trim(),
+            location,
+            autoAssign: true,
+          },
+        })
+        const data = envelope?.data
+        if (!data?.trackingId) throw new Error('The server returned an incomplete response.')
+        if (evidence.length) {
+          const form = new FormData()
+          for (const entry of evidence) {
+            const file = await evidenceFile(entry)
+            if (file) form.append('files', file)
+          }
+          if (form.has('files')) {
+            try {
+              await apiRequest('/api/grievances/' + encodeURIComponent(data.id) + '/evidence', { method: 'POST', body: form })
+            } catch (uploadErr) {
+              setUploadWarning('The grievance is filed, but evidence upload failed: ' + (uploadErr?.message || 'try again later.'))
+            }
+          }
+        }
+        setSubmitted(data.trackingId)
+        setStep(4)
+        return true
+      } catch (err) {
+        setError(err?.message || 'The grievance could not be submitted. Check the server and try again.')
+        return false
+      }
     })
 
   const back = () => {
@@ -444,6 +481,7 @@ export default function FileGrievance() {
           </span>
           <h1 className="mt-5 font-serif text-3xl font-semibold text-ink">Grievance Submitted</h1>
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">Your complaint is recorded. Keep this tracking ID to follow every step until you verify the resolution.</p>
+          {uploadWarning && <p className="mt-3 max-w-sm text-xs leading-relaxed text-danger">{uploadWarning}</p>}
 
           <div className="mt-6 w-full rounded-3xl border border-dashed border-clay/50 bg-bg p-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-muted">Tracking ID</p>
@@ -528,6 +566,19 @@ export default function FileGrievance() {
         </button>
         <h1 className="text-[19px] font-semibold text-ink md:font-serif md:text-2xl md:font-semibold">File a Grievance</h1>
       </div>
+
+      {!isCitizen && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-clay/40 bg-[var(--amber-soft)] px-4 py-3">
+          <p className="text-[13px] leading-relaxed text-ink">Sign in with a demo citizen account to file a live grievance.</p>
+          <button
+            type="button"
+            onClick={onLogin}
+            className="min-h-[40px] rounded-full bg-brand px-4 text-[13px] font-semibold text-brandink hover:opacity-90"
+          >
+            Choose demo account
+          </button>
+        </div>
+      )}
 
       {/* Stepper */}
       <ol className="mt-7 flex items-start justify-between px-0.5">
