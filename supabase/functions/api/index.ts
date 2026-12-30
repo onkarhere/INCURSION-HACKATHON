@@ -21,14 +21,13 @@ const STATUSES = new Set(['FILED', 'ASSIGNED', 'IN_PROGRESS', 'AWAITING_CITIZEN_
 const CATEGORIES = new Set(['roads', 'water', 'electricity', 'garbage', 'traffic', 'posters', 'other'])
 const DISPUTE_REASONS = new Set(['WORK_NOT_DONE', 'PARTIALLY_FIXED', 'PROBLEM_RETURNED'])
 const OFFICER_STATUSES = new Set(['ASSIGNED', 'IN_PROGRESS', 'AWAITING_CITIZEN_VERIFICATION', 'DISPUTED', 'VERIFIED_RESOLVED'])
-const ALLOWED_ORIGINS = new Set((Deno.env.get('ALLOWED_ORIGINS') || 'https://the-loop-a47muv-preview.freebuff.site,http://127.0.0.1:5173,http://localhost:5173').split(',').map((value) => value.trim()).filter(Boolean))
+const ALLOWED_ORIGINS = new Set((Deno.env.get('ALLOWED_ORIGINS') || 'https://incursion-hackathon.vercel.app,https://the-loop-a47muv-preview.freebuff.site,http://127.0.0.1:5173,http://localhost:5173').split(',').map((value) => value.trim()).filter(Boolean))
 function isAllowedOrigin(origin) {
   if (!origin) return false
   if (ALLOWED_ORIGINS.has(origin)) return true
-  if (origin === '*') return true
   try {
     const url = new URL(origin)
-    if (url.protocol === 'https:' && url.hostname.endsWith('.vercel.app')) return true
+    return url.protocol === 'https:' && url.hostname === 'incursion-hackathon.vercel.app'
   } catch {}
   return false
 }
