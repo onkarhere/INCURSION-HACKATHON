@@ -375,7 +375,7 @@ export default function ComplaintDetails({ id }) {
                 {pr.label}
               </span>
             </div>
-            <p className="mt-1.5 text-[13.5px] text-muted">Filed on {fmtDate(g.filedAt)} · {g.categoryId.charAt(0).toUpperCase() + g.categoryId.slice(1)}</p>
+            <p className="mt-1.5 text-[13.5px] text-muted">Filed on {fmtDate(g.filedAt)} · {String(g.categoryId || '').charAt(0).toUpperCase() + String(g.categoryId || '').slice(1)}</p>
             <p className="mt-3 text-[14.5px] leading-relaxed text-muted md:text-[15px]">{g.description}</p>
             {g.location && (g.location.address || g.location.coords) && (
               <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-line bg-surface px-4 py-3">
@@ -386,7 +386,7 @@ export default function ComplaintDetails({ id }) {
                     <a
                       href={'https://www.google.com/maps?q=' + g.location.coords.lat + ',' + g.location.coords.lng}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="mt-0.5 inline-flex items-center gap-1 text-[12px] text-clay hover:underline"
                     >
                       GPS {g.location.coords.lat}, {g.location.coords.lng} · Open in Maps

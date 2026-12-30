@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { buildSeed, CATEGORIES, BASE_TREND, BASE_DEPTS, BASE_NOTIFICATIONS, OFFICERS } from './data.js'
-import { maskPhone, cleanLine } from './security.js'
+import { cleanLine } from './security.js'
 import { apiRequest, bootstrapSession, login as apiLogin, demoLogin as apiDemoLogin, logout as apiLogout,
   setAuthChangeHandler, setSessionExpiredHandler } from './api/client.js'
 
@@ -47,7 +47,7 @@ function load() {
     merged.user.name = cleanLine(merged.user.name).slice(0, 60) || DEFAULT_USER.name
     merged.user.phone = cleanLine(merged.user.phone).slice(0, 24) || DEFAULT_USER.phone
     merged.user.signedIn = merged.user.signedIn === true
-    if (!['citizen', 'officer'].includes(merged.user.role)) merged.user.role = 'citizen'
+    if (!['citizen', 'officer', 'assigner', 'oversight'].includes(merged.user.role)) merged.user.role = 'citizen'
 
     // Dark mode is the default until the user picks a mode themselves.
     merged.themeSet = s.themeSet === true
@@ -263,13 +263,6 @@ function reducer(state, action) {
     }
     case 'READ_NOTIFICATIONS':
       return { ...state, notifications: state.notifications.map((n) => ({ ...n, read: true })) }
-    case 'SIGN_IN': {
-      // Keep only what the UI needs. The phone number is stored masked.
-      const name = cleanLine(action.payload?.name).slice(0, 60) || state.user.name
-      const phone = maskPhone(action.payload?.phone) || state.user.phone
-      const role = action.payload?.role === 'officer' ? 'officer' : 'citizen'
-      return { ...state, user: { ...state.user, signedIn: true, name, phone, role } }
-    }
     case 'SESSION_USER': {
       const account = action.payload
       if (!account) return { ...state, user: { ...DEFAULT_USER, signedIn: false, role: 'citizen' } }
@@ -288,8 +281,6 @@ function reducer(state, action) {
     }
     case 'SIGN_OUT':
       return { ...state, user: { ...state.user, signedIn: false, role: 'citizen' } }
-    case 'SET_ROLE':
-      return { ...state, user: { ...state.user, role: action.role === 'officer' ? 'officer' : 'citizen' } }
     case 'THEME':
       return { ...state, theme: action.theme === 'light' ? 'light' : 'dark', themeSet: true }
     case 'RESET':

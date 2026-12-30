@@ -333,7 +333,7 @@ function LoginSheet({ open, onClose }) {
 
       {status === 'error' && (
         <div className="rounded-2xl border border-danger/30 bg-bg p-4">
-          <p className="text-sm text-danger">The server did not answer. Start the API server on port 3001 and try again.</p>
+          <p className="text-sm text-danger">The API server did not answer. Check the connection and try again.</p>
           <button
             type="button"
             onClick={() => setReloadKey((n) => n + 1)}
@@ -346,7 +346,7 @@ function LoginSheet({ open, onClose }) {
 
       {status === 'ready' && accounts.length === 0 && (
         <p className="rounded-2xl border border-line bg-bg px-4 py-6 text-center text-sm text-muted">
-          No demo accounts are ready. Run <code className="text-ink">npm --prefix server run auth:provision-demos</code>.
+          No demo accounts are ready. Check the API server configuration.
         </p>
       )}
 

@@ -118,17 +118,6 @@ export function CountUp({ value, suffix = '', duration = 1.2, decimals = 0, clas
   )
 }
 
-// Score bar that fills left to right when it scrolls into view.
-export function ScoreBar({ value, max = 100, className = '' }) {
-  const [ref, p] = useReveal(1.1)
-  const width = Math.max(0, Math.min(100, (value / max) * 100)) * easeInOutCubic(p)
-  return (
-    <div ref={ref} className={'h-1.5 flex-1 overflow-hidden rounded-full bg-surface2 ' + className}>
-      <div className="h-full rounded-full bg-gradient-to-r from-[#e2b486] to-[#b06a2f]" style={{ width: width + '%' }} />
-    </div>
-  )
-}
-
 export function StatusStamp({ status, className = '' }) {
   const s = STATUS[status] || STATUS.filed
   const ink = STAMP_INK[status] || STAMP_INK.filed
@@ -206,88 +195,6 @@ export function Donut({ value, size = 128, stroke = 14, label }) {
         {label && <span className="text-[11px] text-muted">{label}</span>}
       </div>
     </div>
-  )
-}
-
-export function TrendChart({ data, height = 150 }) {
-  const W = 340
-  const H = height
-  const padX = 18
-  const padTop = 34
-  const padBottom = 24
-  const vals = data.map((d) => d.v)
-  const min = Math.min(...vals) - 4
-  const max = Math.max(...vals) + 2
-  const x = (i) => padX + (i * (W - padX * 2)) / Math.max(1, data.length - 1)
-  const y = (v) => padTop + (1 - (v - min) / (max - min || 1)) * (H - padTop - padBottom)
-  const line = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(d.v).toFixed(1)}`).join(' ')
-  const area = line + ` L${x(data.length - 1).toFixed(1)},${H - padBottom} L${x(0).toFixed(1)},${H - padBottom} Z`
-  const last = data.length - 1
-  const lx = x(last)
-  const ly = y(data[last].v)
-  const bubbleW = 46
-  const bubbleX = Math.min(W - bubbleW - 4, Math.max(4, lx - bubbleW / 2))
-  const bubbleY = ly - 30
-  const [ref, p] = useReveal(2)
-  const elapsed = p * 2000
-  const lineP = easeInOutCubic(clamp01(elapsed / 1400))
-  const fillP = easeOutCubic(clamp01((elapsed - 900) / 500))
-  const hiP = easeOutCubic(clamp01((elapsed - 1480) / 500))
-  return (
-    <svg ref={ref} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Monthly verified closure trend">
-      <defs>
-        <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#c17b3b" stopOpacity="0.28" />
-          <stop offset="100%" stopColor="#c17b3b" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {[0, 1, 2].map((i) => (
-        <line key={i} x1={padX} x2={W - padX} y1={padTop + 10 + i * ((H - padTop - padBottom - 10) / 2)} y2={padTop + 10 + i * ((H - padTop - padBottom - 10) / 2)} stroke="var(--line)" strokeDasharray="3 5" strokeWidth="1" />
-      ))}
-      <path d={area} fill="url(#trendFill)" opacity={fillP} />
-      <path
-        d={line}
-        fill="none"
-        stroke="#b06a2f"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        pathLength="1"
-        strokeDasharray="1"
-        strokeDashoffset={1 - lineP}
-      />
-      {data.map((d, i) => (
-        <text key={'label-' + d.m} x={x(i)} y={H - 6} textAnchor="middle" className="fill-[var(--muted)]" fontSize="10.5" fontWeight="500">
-          {d.m}
-        </text>
-      ))}
-      {data.map((d, i) => {
-        if (i === last) return null
-        const f = i / Math.max(1, data.length - 1)
-        const local = easeOutCubic(clamp01((lineP - f) / 0.12))
-        return (
-          <circle
-            key={d.m}
-            cx={x(i)}
-            cy={y(d.v)}
-            r={3 * (0.5 + 0.5 * local)}
-            fill="var(--bg)"
-            stroke="#b06a2f"
-            strokeWidth="2"
-            opacity={local}
-          />
-        )
-      })}
-      <g opacity={hiP}>
-        <circle cx={lx} cy={ly} r={4.5 * (0.6 + 0.4 * hiP)} fill="#b06a2f" stroke="#b06a2f" strokeWidth="2" />
-        <g transform={`translate(${bubbleX}, ${bubbleY + (1 - hiP) * 5})`}>
-          <rect width={bubbleW} height="22" rx="6" fill="#3a2114" />
-          <text x={bubbleW / 2} y="15" textAnchor="middle" fill="#fff" fontSize="11.5" fontWeight="700">
-            {data[last].v}%
-          </text>
-        </g>
-      </g>
-    </svg>
   )
 }
 
