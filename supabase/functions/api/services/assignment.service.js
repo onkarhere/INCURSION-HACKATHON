@@ -46,8 +46,8 @@ export async function assignGrievance(grievanceId, actorId, input, db = pool, re
     await client.query(
       `INSERT INTO audit_events (grievance_id, actor_user_id, event_type, entity_type, entity_id, metadata, request_id)
        VALUES ($1,$2,$3,'ASSIGNMENT',$4,$5::jsonb,$6)`,
-      [grievanceId, actorId, type, assignmentId, JSON.stringify({ department: null,
-        publicTitle: isInitial ? 'Assigned to department' : 'Case reassigned', publicNote: isInitial ? 'The case was assigned for review.' : 'The case was transferred for continued handling.' }), requestId],
+      [grievanceId, actorId, type, assignmentId, { department: null,
+        publicTitle: isInitial ? 'Assigned to department' : 'Case reassigned', publicNote: isInitial ? 'The case was assigned for review.' : 'The case was transferred for continued handling.' }, requestId],
     )
     await createNotification(client, {
       recipientId: input.officerId,

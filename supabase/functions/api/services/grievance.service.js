@@ -48,7 +48,7 @@ export async function fileGrievance(userId, input, db = pool, requestId = null) 
     await client.query(
       `INSERT INTO audit_events (grievance_id, actor_user_id, event_type, entity_type, metadata, request_id)
        VALUES ($1,$2,'GRIEVANCE_FILED','GRIEVANCE',$3::jsonb,$4)`,
-      [inserted.id, userId, JSON.stringify({ publicTitle: 'Grievance filed.', publicNote: 'Your grievance was filed.' }), requestId],
+      [inserted.id, userId, { publicTitle: 'Grievance filed.', publicNote: 'Your grievance was filed.' }, requestId],
     )
     let status = inserted.status
     let version = 1
@@ -81,7 +81,7 @@ export async function fileGrievance(userId, input, db = pool, requestId = null) 
           `INSERT INTO audit_events (grievance_id, actor_user_id, event_type, entity_type, entity_id, metadata, request_id)
            VALUES ($1,$2,'ASSIGNED','ASSIGNMENT',$3,$4::jsonb,$5)`,
           [inserted.id, actorRow.rows[0].id, assignmentId,
-            JSON.stringify({ department: null, publicTitle: 'Assigned to department', publicNote: 'The case was assigned for review.' }), requestId],
+            { department: null, publicTitle: 'Assigned to department', publicNote: 'The case was assigned for review.' }, requestId],
         )
         await createNotification(client, {
           recipientId: officerRow.rows[0].user_id,

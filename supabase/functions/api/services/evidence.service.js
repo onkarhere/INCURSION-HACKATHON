@@ -54,7 +54,7 @@ export async function uploadEvidence({grievanceId,actorId,role,files,officerActi
       evidence.push(result.rows[0])
       await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
         VALUES($1,$2,'EVIDENCE_UPLOADED','EVIDENCE',$3,$4::jsonb,$5)`,
-        [grievanceId,actorId,id,JSON.stringify({originalFilename:file.originalFilename,mediaType:file.mediaType,sizeBytes:file.sizeBytes}),requestId])
+        [grievanceId,actorId,id,{originalFilename:file.originalFilename,mediaType:file.mediaType,sizeBytes:file.sizeBytes},requestId])
     }
     await client.query('COMMIT')
     committed=true

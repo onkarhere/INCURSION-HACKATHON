@@ -5,7 +5,7 @@ export async function createNotification(client, { recipientId, grievanceId = nu
   await client.query(
     `INSERT INTO notifications (recipient_user_id, grievance_id, type, payload)
      VALUES ($1, $2, $3, $4::jsonb)`,
-    [recipientId, grievanceId, type, JSON.stringify(payload)],
+    [recipientId, grievanceId, type, payload],
   )
 }
 

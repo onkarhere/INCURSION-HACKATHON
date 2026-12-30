@@ -37,8 +37,8 @@ async function respond(grievanceId,citizenId,expectedVersion,{outcome,note=null,
     await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
       VALUES($1,$2,$3,'RESOLUTION_ATTEMPT',$4,$5::jsonb,$6)`,
       [grievanceId,citizenId,outcome==='ACCEPT'?'CITIZEN_ACCEPTED':'CITIZEN_DISPUTED',attempt.id,
-        JSON.stringify(outcome==='ACCEPT'?{publicTitle:'Resolution accepted.',publicNote:'The grievance was verified resolved.'}:
-          {reasonCode,publicTitle:'Resolution disputed.',publicNote:'The grievance was reopened for follow-up.'}),requestId])
+        outcome==='ACCEPT'?{publicTitle:'Resolution accepted.',publicNote:'The grievance was verified resolved.'}:
+          {reasonCode,publicTitle:'Resolution disputed.',publicNote:'The grievance was reopened for follow-up.'},requestId])
     await createNotification(client, {
       recipientId: grievance.current_officer_id,
       grievanceId,

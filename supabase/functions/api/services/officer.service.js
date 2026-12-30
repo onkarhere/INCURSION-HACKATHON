@@ -89,7 +89,7 @@ export async function recordOfficerAction(grievanceId, officerId, { actionType,n
       version=version+1 WHERE id=$1 RETURNING version,status`,[grievanceId])
     await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
       VALUES($1,$2,'OFFICER_ACTION_RECORDED','OFFICER_ACTION',$3,$4::jsonb,$5)`,
-      [grievanceId,officerId,id,JSON.stringify({actionType,publicTitle:'Officer work recorded.',publicNote:'Work is underway.'}),requestId])
+      [grievanceId,officerId,id,{actionType,publicTitle:'Officer work recorded.',publicNote:'Work is underway.'},requestId])
     await createNotification(client, {
       recipientId: g.citizen_id,
       grievanceId,
@@ -118,7 +118,7 @@ export async function submitResolutionAttempt(grievanceId, officerId, { claimTex
       version=version+1 WHERE id=$1 RETURNING version`,[grievanceId,attemptNumber,attemptId])
     await client.query(`INSERT INTO audit_events(grievance_id,actor_user_id,event_type,entity_type,entity_id,metadata,request_id)
       VALUES($1,$2,'RESOLUTION_SUBMITTED','RESOLUTION_ATTEMPT',$3,$4::jsonb,$5)`,
-      [grievanceId,officerId,attemptId,JSON.stringify({attemptNumber,publicTitle:'Resolution submitted.',publicNote:'The resolution is awaiting citizen verification.'}),requestId])
+      [grievanceId,officerId,attemptId,{attemptNumber,publicTitle:'Resolution submitted.',publicNote:'The resolution is awaiting citizen verification.'},requestId])
     await createNotification(client, {
       recipientId: g.citizen_id,
       grievanceId,
